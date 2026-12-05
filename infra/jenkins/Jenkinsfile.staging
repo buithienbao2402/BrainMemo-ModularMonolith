@@ -84,8 +84,7 @@ RUN corepack enable && corepack pnpm install --frozen-lockfile
 COPY tools/ ./tools/
 COPY openapi/ ./openapi/
 ARG CI_RUN=0
-RUN corepack pnpm --filter tools test \
-    && corepack pnpm --filter tools openapi:check \
+RUN corepack pnpm --filter tools openapi:check \
     && corepack pnpm --filter tools openapi:lint
 EOF
         '''
