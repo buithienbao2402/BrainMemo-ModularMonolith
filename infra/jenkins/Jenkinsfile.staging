@@ -1,0 +1,369 @@
+pipeline {
+  agent any
+
+  options {
+    timestamps()
+    disableConcurrentBuilds()
+    timeout(time: 30, unit: 'MINUTES')
+    buildDiscarder(logRotator(numToKeepStr: '20'))
+  }
+
+  parameters {
+    booleanParam(
+      name: 'RUN_MINIO_INTEGRATION_TESTS',
+      defaultValue: true,
+      description: 'Start temporary isolated MinIO container for BE MinIO integration tests'
+    )
+    booleanParam(
+      name: 'BUILD_DOCKER_IMAGES',
+      defaultValue: true,
+      description: 'Validate Compose/Nginx configs and build BE/FE Docker images'
+    )
+    booleanParam(
+      name: 'DEPLOY_STAGING',
+      defaultValue: true,
+      description: 'Deploy local Staging via infra/docker-compose.staging.yml using credential brainmemo-staging-env and run smoke tests'
+    )
+    booleanParam(
+      name: 'REQUIRE_DOCKER',
+      defaultValue: true,
+      description: 'Fail pipeline if Docker CLI or daemon is unavailable on the Jenkins agent'
+    )
+  }
+
+  environment {
+    CI = 'true'
+    DOCKER_BUILDKIT = '1'
+    IMAGE_TAG = "${env.GIT_COMMIT ? env.GIT_COMMIT.take(12) : 'ci'}"
+    CI_MINIO_NET = "brainmemo-ci-minio-${env.BUILD_NUMBER ?: 'local'}"
+    CI_MINIO_CONTAINER = "brainmemo-ci-minio-${env.BUILD_NUMBER ?: 'local'}"
+  }
+
+  stages {
+    stage('Preflight') {
+      steps {
+        script {
+          def dockerStatus = sh(
+            script: 'command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1',
+            returnStatus: true
+          )
+          env.DOCKER_AVAILABLE = (dockerStatus == 0) ? 'true' : 'false'
+
+          if (env.DOCKER_AVAILABLE == 'true') {
+            sh '''
+              set -eu
+              docker --version
+              docker compose version
+            '''
+          } else if (params.REQUIRE_DOCKER) {
+            error('REQUIRE_DOCKER=true but Docker CLI or daemon is unavailable on this agent.')
+          } else {
+            echo 'Docker daemon not reachable; Docker-backed stages will be skipped.'
+          }
+        }
+      }
+    }
+
+    stage('OpenAPI Bundle & Lint') {
+      when {
+        expression { return env.DOCKER_AVAILABLE == 'true' }
+      }
+      steps {
+        sh '''
+          set -eu
+          docker build -f - \
+            --build-arg "CI_RUN=${BUILD_NUMBER:-0}" \
+            -t "brainmemo-ci-openapi:${IMAGE_TAG}" . <<'EOF'
+FROM node:22-alpine
+WORKDIR /workspace
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY tools/package.json ./tools/package.json
+COPY frontend/package.json ./frontend/package.json
+RUN corepack enable && corepack pnpm install --frozen-lockfile
+COPY tools/ ./tools/
+COPY openapi/ ./openapi/
+ARG CI_RUN=0
+RUN corepack pnpm --filter tools test \
+    && corepack pnpm --filter tools openapi:check \
+    && corepack pnpm --filter tools openapi:lint
+EOF
+        '''
+      }
+    }
+
+    stage('Frontend Quality & Build') {
+      when {
+        expression { return env.DOCKER_AVAILABLE == 'true' }
+      }
+      steps {
+        sh '''
+          set -eu
+          docker build -f - \
+            --build-arg "CI_RUN=${BUILD_NUMBER:-0}" \
+            -t "brainmemo-ci-frontend:${IMAGE_TAG}" . <<'EOF'
+FROM node:22-alpine
+WORKDIR /workspace
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY tools/package.json ./tools/package.json
+COPY frontend/package.json ./frontend/package.json
+RUN corepack enable && corepack pnpm install --frozen-lockfile --filter frontend...
+COPY frontend/ ./frontend/
+ARG CI_RUN=0
+RUN corepack pnpm --filter frontend lint \
+    && corepack pnpm --filter frontend typecheck \
+    && corepack pnpm --filter frontend test \
+    && corepack pnpm --filter frontend build
+EOF
+        '''
+      }
+    }
+
+    stage('Backend Build & Unit/Architecture Tests') {
+      when {
+        expression { return env.DOCKER_AVAILABLE == 'true' }
+      }
+      steps {
+        sh '''
+          set -eu
+          docker build -f - -t "brainmemo-ci-backend-tests:${IMAGE_TAG}" backend <<'EOF'
+FROM mcr.microsoft.com/dotnet/sdk:9.0
+WORKDIR /src
+ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    DOTNET_NOLOGO=1
+COPY Directory.Build.props BrainMemo.sln ./
+COPY src/ ./src/
+COPY tests/ ./tests/
+RUN dotnet restore BrainMemo.sln \
+    && dotnet build BrainMemo.sln --configuration Release --no-restore
+EOF
+
+          rm -rf TestResults
+          mkdir -p TestResults
+
+          CID="$(docker create "brainmemo-ci-backend-tests:${IMAGE_TAG}" \
+            dotnet test BrainMemo.sln \
+              --configuration Release \
+              --no-build \
+              --filter "FullyQualifiedName!~MinioIntegrationTests" \
+              --results-directory /src/TestResults \
+              --logger "trx;LogFileName=backend-unit.trx")"
+
+          set +e
+          docker start -a "${CID}"
+          TEST_RC=$?
+          set -e
+
+          docker cp "${CID}:/src/TestResults/." ./TestResults/ >/dev/null 2>&1 || true
+          docker rm -f "${CID}" >/dev/null 2>&1 || true
+          exit "${TEST_RC}"
+        '''
+      }
+    }
+
+    stage('Backend MinIO Integration Tests') {
+      when {
+        expression { return params.RUN_MINIO_INTEGRATION_TESTS && env.DOCKER_AVAILABLE == 'true' }
+      }
+      steps {
+        sh '''
+          set -eu
+          docker network rm "${CI_MINIO_NET}" >/dev/null 2>&1 || true
+          docker rm -f "${CI_MINIO_CONTAINER}" >/dev/null 2>&1 || true
+
+          docker network create "${CI_MINIO_NET}"
+
+          MINIO_USER="${MINIO_ROOT_USER:-brainmemo_minio}"
+          MINIO_PASS="${MINIO_ROOT_PASSWORD:-brainmemo_minio_dev_pw}"
+          MINIO_BUCKET_NAME="${MINIO_BUCKET:-brainmemo-media}"
+
+          docker run -d \
+            --name "${CI_MINIO_CONTAINER}" \
+            --network "${CI_MINIO_NET}" \
+            --network-alias minio \
+            -e "MINIO_ROOT_USER=${MINIO_USER}" \
+            -e "MINIO_ROOT_PASSWORD=${MINIO_PASS}" \
+            -e "MINIO_API_CORS_ALLOW_ORIGIN=*" \
+            pgsty/silo:latest \
+            server /data --console-address ":9001"
+
+          READY=0
+          for i in $(seq 1 30); do
+            if docker exec "${CI_MINIO_CONTAINER}" curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null 2>&1; then
+              READY=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "${READY}" -ne 1 ]; then
+            echo "MinIO container failed to become healthy in time."
+            docker logs "${CI_MINIO_CONTAINER}" || true
+            exit 1
+          fi
+
+          docker run --rm \
+            --network "${CI_MINIO_NET}" \
+            -e "MINIO_ROOT_USER=${MINIO_USER}" \
+            -e "MINIO_ROOT_PASSWORD=${MINIO_PASS}" \
+            -e "MINIO_BUCKET=${MINIO_BUCKET_NAME}" \
+            -e "MC_CONFIG_DIR=/tmp/.mc" \
+            --entrypoint /bin/sh \
+            pgsty/mc:latest \
+            -c 'set -e; mc alias set local http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"; mc mb --ignore-existing "local/$MINIO_BUCKET"; mc anonymous set none "local/$MINIO_BUCKET"'
+
+          mkdir -p TestResults
+          CID="$(docker create \
+            --network "${CI_MINIO_NET}" \
+            -e "S3__Endpoint=http://minio:9000" \
+            -e "S3__AccessKey=${MINIO_USER}" \
+            -e "S3__SecretKey=${MINIO_PASS}" \
+            -e "S3__Bucket=${MINIO_BUCKET_NAME}" \
+            -e "S3__ForcePathStyle=true" \
+            "brainmemo-ci-backend-tests:${IMAGE_TAG}" \
+            dotnet test tests/WebApi.Tests/WebApi.Tests.csproj \
+              --configuration Release \
+              --no-build \
+              --filter "FullyQualifiedName~MinioIntegrationTests" \
+              --results-directory /src/TestResults \
+              --logger "trx;LogFileName=backend-minio.trx")"
+
+          set +e
+          docker start -a "${CID}"
+          TEST_RC=$?
+          set -e
+
+          docker cp "${CID}:/src/TestResults/." ./TestResults/ >/dev/null 2>&1 || true
+          docker rm -f "${CID}" >/dev/null 2>&1 || true
+          exit "${TEST_RC}"
+        '''
+      }
+      post {
+        always {
+          sh '''
+            docker rm -f "${CI_MINIO_CONTAINER}" >/dev/null 2>&1 || true
+            docker network rm "${CI_MINIO_NET}" >/dev/null 2>&1 || true
+          '''
+        }
+      }
+    }
+
+    stage('AI Service Verification') {
+      when {
+        expression { return env.DOCKER_AVAILABLE == 'true' }
+      }
+      steps {
+        sh '''
+          set -eu
+          if [ ! -d ai-service ] || [ ! -d ai-service/app ]; then
+            echo "ai-service directory not present in repository yet; skipping AI verification."
+            exit 0
+          fi
+
+          docker build -f - -t "brainmemo-ci-ai:${IMAGE_TAG}" ai-service <<'EOF'
+FROM python:3.12-slim
+WORKDIR /app
+COPY . .
+RUN python -m compileall -q app \
+    && if ls tests/test_*.py tests/*_test.py >/dev/null 2>&1; then \
+         pip install --no-cache-dir pytest && python -m pytest tests; \
+       else \
+         echo "ai-service has no pytest test files yet; compileall passed."; \
+       fi
+EOF
+        '''
+      }
+    }
+
+    stage('Infra Config & Docker Image Builds') {
+      when {
+        expression { return params.BUILD_DOCKER_IMAGES && env.DOCKER_AVAILABLE == 'true' }
+      }
+      steps {
+        sh '''
+          set -eu
+          docker compose -f infra/docker-compose.dev.yml config --quiet
+          docker compose --env-file infra/env/.env.example -f infra/docker-compose.yml config --quiet
+          docker compose --env-file infra/env/.env.staging.example -f infra/docker-compose.staging.yml config --quiet
+
+          docker run --rm -i nginx:1.27-alpine sh -c 'cat > /etc/nginx/nginx.conf && nginx -t' < infra/nginx/nginx.conf
+          docker run --rm -i nginx:1.27-alpine sh -c 'cat > /etc/nginx/nginx.conf && nginx -t' < infra/nginx/nginx.staging.conf
+
+          docker build -f backend/Dockerfile -t "brainmemo-webapi:${IMAGE_TAG}" backend
+          docker build -f frontend/Dockerfile \
+            --build-arg VITE_API_BASE_URL=/api/v1 \
+            --build-arg VITE_USE_MOCK=false \
+            -t "brainmemo-frontend:${IMAGE_TAG}" .
+
+          if [ -f ai-service/Dockerfile ]; then
+            docker build -f ai-service/Dockerfile -t "brainmemo-ai-service:${IMAGE_TAG}" ai-service
+          else
+            echo "ai-service/Dockerfile not present in repository yet; skipping AI image build."
+          fi
+        '''
+      }
+    }
+
+    stage('Deploy & Smoke Test Staging') {
+      when {
+        expression { return params.DEPLOY_STAGING && env.DOCKER_AVAILABLE == 'true' }
+      }
+      steps {
+        withCredentials([file(credentialsId: 'brainmemo-staging-env', variable: 'STAGING_ENV_FILE')]) {
+          sh '''
+            set -eu
+            cleanup_env() {
+              rm -f .env.staging
+            }
+            trap cleanup_env EXIT
+
+            cp "${STAGING_ENV_FILE}" .env.staging
+            chmod 600 .env.staging
+
+            docker compose -f infra/docker-compose.staging.yml --env-file .env.staging up -d --build --wait
+            docker compose -f infra/docker-compose.staging.yml --env-file .env.staging ps
+
+            NGINX_CID="$(docker compose -f infra/docker-compose.staging.yml --env-file .env.staging ps -q nginx)"
+            if [ -z "${NGINX_CID}" ]; then
+              echo "Staging nginx container ID not found."
+              exit 1
+            fi
+
+            STAGING_NET="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "${NGINX_CID}" | awk '{print $1}')"
+
+            docker run --rm --network "${STAGING_NET}" curlimages/curl:8.11.1 -fsS http://nginx/nginx-health
+            docker run --rm --network "${STAGING_NET}" curlimages/curl:8.11.1 -fsS http://nginx/health
+
+            SWAGGER_FLAG="$(grep -E '^Swagger__Enabled=' .env.staging | tail -n 1 | cut -d= -f2- | tr -d '\r' | tr '[:upper:]' '[:lower:]' || true)"
+            if [ "${SWAGGER_FLAG:-true}" != "false" ]; then
+              docker run --rm --network "${STAGING_NET}" curlimages/curl:8.11.1 -fsS http://nginx/swagger/v1/swagger.json >/dev/null
+              echo "Staging Swagger endpoint verified (/swagger/v1/swagger.json)."
+            fi
+
+            echo "Staging deployed and smoke tests passed."
+          '''
+        }
+      }
+    }
+  }
+
+  post {
+    always {
+      script {
+        if (env.DOCKER_AVAILABLE == 'true') {
+          sh '''
+            rm -f .env.staging >/dev/null 2>&1 || true
+            docker rm -f "${CI_MINIO_CONTAINER}" >/dev/null 2>&1 || true
+            docker network rm "${CI_MINIO_NET}" >/dev/null 2>&1 || true
+            docker rmi -f \
+              "brainmemo-ci-openapi:${IMAGE_TAG}" \
+              "brainmemo-ci-frontend:${IMAGE_TAG}" \
+              "brainmemo-ci-backend-tests:${IMAGE_TAG}" \
+              "brainmemo-ci-ai:${IMAGE_TAG}" >/dev/null 2>&1 || true
+          '''
+        }
+      }
+      archiveArtifacts artifacts: 'TestResults/*.trx', allowEmptyArchive: true
+    }
+  }
+}

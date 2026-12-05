@@ -1,0 +1,202 @@
+name: ${COMPOSE_PROJECT_NAME:-brainmemo-staging}
+
+services:
+  mysql:
+    build:
+      context: ../db
+      dockerfile_inline: |
+        FROM mysql:8.0
+        COPY . /docker-entrypoint-initdb.d/
+    restart: unless-stopped
+    env_file:
+      - path: ../.env.staging
+        required: false
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env.staging or environment}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-brainmemo_lms_staging}
+      MYSQL_USER: ${MYSQL_USER:-brainmemo_staging}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env.staging or environment}
+      TZ: UTC
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+    volumes:
+      - mysql_staging_data:/var/lib/mysql
+    networks:
+      - brainmemo_staging_net
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+  minio:
+    image: pgsty/silo:latest
+    restart: unless-stopped
+    env_file:
+      - path: ../.env.staging
+        required: false
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env.staging or environment}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env.staging or environment}
+      MINIO_API_CORS_ALLOW_ORIGIN: "${MINIO_API_CORS_ALLOW_ORIGIN:-*}"
+    volumes:
+      - minio_staging_data:/data
+    networks:
+      - brainmemo_staging_net
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 5s
+
+  minio-init:
+    image: pgsty/mc:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    env_file:
+      - path: ../.env.staging
+        required: false
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env.staging or environment}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env.staging or environment}
+      MINIO_BUCKET: ${MINIO_BUCKET:-brainmemo-media-staging}
+      MC_CONFIG_DIR: /tmp/.mc
+    networks:
+      - brainmemo_staging_net
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        mc mb --ignore-existing "local/$$MINIO_BUCKET"
+        mc anonymous set none "local/$$MINIO_BUCKET"
+        rules="$$(mc ilm rule ls "local/$$MINIO_BUCKET" 2>/dev/null || true)"
+        case "$$rules" in
+          *"tmp/"*) echo "Lifecycle rule for tmp/ already exists" ;;
+          *) mc ilm rule add --expire-days 1 --prefix "tmp/" "local/$$MINIO_BUCKET" ;;
+        esac
+        mc ilm rule ls "local/$$MINIO_BUCKET"
+    restart: "no"
+
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${MAILPIT_UI_PORT:-8026}:8025"
+    networks:
+      - brainmemo_staging_net
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  webapi:
+    image: brainmemo-webapi:${IMAGE_TAG:-staging}
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    env_file:
+      - path: ../.env.staging
+        required: false
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Staging}
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ConnectionStrings__Default: "${DOCKER_CONNECTION_STRING:-Server=${MYSQL_HOST:-mysql};Port=${MYSQL_INTERNAL_PORT:-3306};Database=${MYSQL_DATABASE:-brainmemo_lms_staging};User=${MYSQL_USER:-brainmemo_staging};Password=${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env.staging or environment};SslMode=${MYSQL_SSL_MODE:-None};AllowPublicKeyRetrieval=${MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL:-True};}"
+      Jwt__Issuer: ${Jwt__Issuer:-brainmemo-api}
+      Jwt__Audience: ${Jwt__Audience:-brainmemo-web}
+      Jwt__SigningKey: ${Jwt__SigningKey:?Set Jwt__SigningKey (at least 32 chars) in .env.staging or environment}
+      Jwt__AccessTokenMinutes: ${Jwt__AccessTokenMinutes:-30}
+      Jwt__RefreshTokenDays: ${Jwt__RefreshTokenDays:-14}
+      S3__Endpoint: ${DOCKER_S3_ENDPOINT:-http://minio:9000}
+      S3__AccessKey: ${S3__AccessKey:?Set S3__AccessKey in .env.staging or environment}
+      S3__SecretKey: ${S3__SecretKey:?Set S3__SecretKey in .env.staging or environment}
+      S3__Bucket: ${S3__Bucket:-brainmemo-media-staging}
+      S3__Region: ${S3__Region:-auto}
+      S3__ForcePathStyle: ${S3__ForcePathStyle:-true}
+      Smtp__Host: ${DOCKER_SMTP_HOST:-mailpit}
+      Smtp__Port: ${Smtp__Port:-1025}
+      Smtp__UseSsl: ${Smtp__UseSsl:-false}
+      Smtp__From: ${Smtp__From:-noreply@staging.brainmemo.local}
+      Smtp__FromName: ${Smtp__FromName:-BrainMemo LMS (Staging)}
+      Smtp__Username: ${Smtp__Username:-}
+      Smtp__Password: ${Smtp__Password:-}
+      GoogleAuth__ClientId: ${GoogleAuth__ClientId:-}
+      GoogleAuth__ClientSecret: ${GoogleAuth__ClientSecret:-}
+      Llm__Provider: ${Llm__Provider:-gemini}
+      Llm__ApiKey: ${Llm__ApiKey:-}
+      Llm__Model: ${Llm__Model:-gemini-2.5-flash}
+      Cors__AllowedOrigins: ${Cors__AllowedOrigins:-http://localhost:8081}
+      NotificationEmail__WebBaseUrl: ${NotificationEmail__WebBaseUrl:-http://localhost:8081}
+      Swagger__Enabled: ${Swagger__Enabled:-true}
+    networks:
+      - brainmemo_staging_net
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  frontend:
+    image: brainmemo-frontend:${IMAGE_TAG:-staging}
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api/v1}
+        VITE_USE_MOCK: ${VITE_USE_MOCK:-false}
+    restart: unless-stopped
+    networks:
+      - brainmemo_staging_net
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:80/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  nginx:
+    build:
+      context: ./nginx
+      dockerfile_inline: |
+        FROM nginx:1.27-alpine
+        COPY nginx.staging.conf /etc/nginx/nginx.conf
+    restart: unless-stopped
+    depends_on:
+      webapi:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    ports:
+      - "${NGINX_HTTP_PORT:-8081}:80"
+    networks:
+      - brainmemo_staging_net
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:80/nginx-health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+networks:
+  brainmemo_staging_net:
+    driver: bridge
+
+volumes:
+  mysql_staging_data:
+  minio_staging_data:
