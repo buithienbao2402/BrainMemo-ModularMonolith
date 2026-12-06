@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   CheckCircle2,
   CornerDownRight,
@@ -332,22 +333,48 @@ export function CommentSection({
               {/* Author & Header */}
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary font-bold text-xs">
-                    {comment.author.avatarUrl ? (
-                      <img
-                        src={comment.author.avatarUrl}
-                        alt={comment.author.displayName}
-                        className="h-full w-full rounded-full object-cover"
-                      />
-                    ) : (
-                      comment.author.displayName?.[0]?.toUpperCase() || <UserIcon className="h-4 w-4" />
-                    )}
-                  </div>
+                  {comment.author.id ? (
+                    <Link
+                      to={`/users/${comment.author.id}`}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary font-bold text-xs hover:ring-2 hover:ring-brand-orange/40 transition-all"
+                    >
+                      {comment.author.avatarUrl ? (
+                        <img
+                          src={comment.author.avatarUrl}
+                          alt={comment.author.displayName}
+                          className="h-full w-full rounded-full object-cover"
+                        />
+                      ) : (
+                        comment.author.displayName?.[0]?.toUpperCase() || <UserIcon className="h-4 w-4" />
+                      )}
+                    </Link>
+                  ) : (
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary font-bold text-xs">
+                      {comment.author.avatarUrl ? (
+                        <img
+                          src={comment.author.avatarUrl}
+                          alt={comment.author.displayName}
+                          className="h-full w-full rounded-full object-cover"
+                        />
+                      ) : (
+                        comment.author.displayName?.[0]?.toUpperCase() || <UserIcon className="h-4 w-4" />
+                      )}
+                    </div>
+                  )}
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="font-semibold text-sm text-foreground">
-                        {comment.author.displayName}
-                      </span>
+                      {comment.author.id ? (
+                        <Link
+                          to={`/users/${comment.author.id}`}
+                          className="font-semibold text-sm text-foreground hover:text-brand-orange transition-colors"
+                        >
+                          {comment.author.displayName}
+                        </Link>
+                      ) : (
+                        <span className="font-semibold text-sm text-foreground">
+                          {comment.author.displayName}
+                        </span>
+                      )}
                       {comment.isInstructorReply ? (
                         <span className="text-[10px] font-semibold bg-primary/15 px-1.5 py-0.5 rounded text-primary">
                           Giảng viên
@@ -550,9 +577,18 @@ export function CommentSection({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <span className="font-semibold text-foreground">
-                            {reply.author.displayName}
-                          </span>
+                          {reply.author.id ? (
+                            <Link
+                              to={`/users/${reply.author.id}`}
+                              className="font-semibold text-foreground hover:text-brand-orange transition-colors"
+                            >
+                              {reply.author.displayName}
+                            </Link>
+                          ) : (
+                            <span className="font-semibold text-foreground">
+                              {reply.author.displayName}
+                            </span>
+                          )}
                           {reply.isInstructorReply || reply.author.displayName.includes('Giảng viên') ? (
                             <span className="text-[10px] font-semibold bg-primary/15 px-1.5 py-0.5 rounded text-primary">
                               Giảng viên

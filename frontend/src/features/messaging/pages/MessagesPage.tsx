@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useMemo } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
+import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import {
   MessageSquare,
   Search,
@@ -499,7 +499,21 @@ export function MessagesPage() {
 
                 {/* Avatar with Online Dot */}
                 <div className="relative">
-                  {peer?.avatarUrl ? (
+                  {peer?.id ? (
+                    <Link to={`/users/${peer.id}`} className="block group">
+                      {peer?.avatarUrl ? (
+                        <img
+                          src={peer.avatarUrl}
+                          alt={peerName}
+                          className="h-10 w-10 rounded-full object-cover ring-1 ring-border dark:ring-neutral-700 group-hover:ring-2 group-hover:ring-[#f97316] transition-all"
+                        />
+                      ) : (
+                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f97316]/15 font-bold text-xs text-[#f97316] dark:bg-[#f97316]/20 group-hover:ring-2 group-hover:ring-[#f97316] transition-all">
+                          {(peerName || 'U').charAt(0).toUpperCase()}
+                        </div>
+                      )}
+                    </Link>
+                  ) : peer?.avatarUrl ? (
                     <img
                       src={peer.avatarUrl}
                       alt={peerName}
@@ -612,7 +626,21 @@ export function MessagesPage() {
                 return (
                   <div key={msg.id} className="flex items-start gap-3 max-w-[85%]">
                     {/* Peer avatar */}
-                    {peer?.avatarUrl ? (
+                    {peer?.id ? (
+                      <Link to={`/users/${peer.id}`} className="shrink-0 mt-0.5 group">
+                        {peer?.avatarUrl ? (
+                          <img
+                            src={peer.avatarUrl}
+                            alt={peerName}
+                            className="h-8 w-8 rounded-full object-cover ring-1 ring-border dark:ring-neutral-700 group-hover:ring-2 group-hover:ring-[#f97316] transition-all"
+                          />
+                        ) : (
+                          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#f97316]/15 font-bold text-xs text-[#f97316] dark:bg-[#f97316]/20 group-hover:ring-2 group-hover:ring-[#f97316] transition-all">
+                            {peerName.charAt(0).toUpperCase()}
+                          </div>
+                        )}
+                      </Link>
+                    ) : peer?.avatarUrl ? (
                       <img
                         src={peer.avatarUrl}
                         alt={peerName}

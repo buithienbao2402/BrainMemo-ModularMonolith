@@ -597,7 +597,21 @@ export function CourseStudentsPage() {
                       {/* Student Info */}
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-3">
-                          {item.user?.avatarUrl ? (
+                          {item.user?.id ? (
+                            <Link to={`/users/${item.user.id}`} className="shrink-0 group">
+                              {item.user?.avatarUrl ? (
+                                <img
+                                  src={item.user.avatarUrl}
+                                  alt=""
+                                  className="h-9 w-9 rounded-full object-cover shrink-0 group-hover:ring-2 group-hover:ring-brand-orange/40 transition-all"
+                                />
+                              ) : (
+                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted font-bold text-xs text-foreground group-hover:ring-2 group-hover:ring-brand-orange/40 transition-all">
+                                  {initials || 'HV'}
+                                </div>
+                              )}
+                            </Link>
+                          ) : item.user?.avatarUrl ? (
                             <img
                               src={item.user.avatarUrl}
                               alt=""
@@ -610,9 +624,18 @@ export function CourseStudentsPage() {
                           )}
                           <div>
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <p className="font-semibold text-foreground text-sm leading-tight">
-                                {studentName}
-                              </p>
+                              {item.user?.id ? (
+                                <Link
+                                  to={`/users/${item.user.id}`}
+                                  className="font-semibold text-foreground text-sm leading-tight hover:text-brand-orange transition-colors"
+                                >
+                                  {studentName}
+                                </Link>
+                              ) : (
+                                <p className="font-semibold text-foreground text-sm leading-tight">
+                                  {studentName}
+                                </p>
+                              )}
                               {displayData.isPending && (
                                 <span className="bg-amber-500/20 text-amber-600 dark:text-amber-400 text-[10px] font-semibold px-1.5 py-0.5 rounded">
                                   Yêu cầu mới
