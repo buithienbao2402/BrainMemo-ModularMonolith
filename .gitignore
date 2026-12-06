@@ -8,11 +8,19 @@
 .env.*
 !.env.example
 !infra/env/.env.example
+!infra/env/.env.prod.example
 
 # Environment-specific ASP.NET Core secrets
 appsettings.Staging.json
 appsettings.Production.json
 *.secrets.json
+
+# TLS certificates & local secrets directories
+infra/certs/*.pem
+infra/certs/*.key
+infra/certs/*.crt
+infra/secrets/
+secrets/
 
 # User-specific files
 *.rsuser

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using BrainMemo.BuildingBlocks.Infrastructure.Outbox;
@@ -11,6 +12,7 @@ using BrainMemo.WebApi.RateLimiting;
 using BrainMemo.WebApi.Security;
 using BrainMemo.WebApi.Swagger;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
@@ -71,6 +73,20 @@ builder.Services.AddCors(options =>
     });
 });
 
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor
+        | ForwardedHeaders.XForwardedProto
+        | ForwardedHeaders.XForwardedHost;
+    options.ForwardLimit = 2;
+
+    // Trust Docker bridge / private RFC1918 reverse-proxy networks (e.g., Nginx container) in addition to loopback.
+    options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(IPAddress.Parse("10.0.0.0"), 8));
+    options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(IPAddress.Parse("172.16.0.0"), 12));
+    options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(IPAddress.Parse("192.168.0.0"), 16));
+    options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(IPAddress.Parse("fc00::"), 7));
+});
+
 builder.Services.AddBrainMemoRateLimiting();
 builder.Services.AddBrainMemoJwtAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddHealthChecks()
@@ -82,6 +98,7 @@ builder.Services.AddS3FileStorage(builder.Configuration);
 
 WebApplication app = builder.Build();
 
+app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseStatusCodePages(async statusCodeContext =>
 {

@@ -1,0 +1,46 @@
+{
+  "ConnectionStrings": {
+    "Default": "Server=mysql;Port=3306;Database=brainmemo_lms;User=brainmemo;Password=CHANGE_ME;SslMode=None;AllowPublicKeyRetrieval=True;"
+  },
+  "Jwt": {
+    "Issuer": "brainmemo-api",
+    "Audience": "brainmemo-web",
+    "SigningKey": "CHANGE_ME_TO_STRONG_RANDOM_SECRET_AT_LEAST_32_CHARS",
+    "AccessTokenMinutes": 30,
+    "RefreshTokenDays": 14
+  },
+  "S3": {
+    "Endpoint": "http://minio:9000",
+    "AccessKey": "CHANGE_ME",
+    "SecretKey": "CHANGE_ME",
+    "Bucket": "brainmemo-media",
+    "Region": "auto",
+    "ForcePathStyle": true
+  },
+  "Smtp": {
+    "Host": "smtp.gmail.com",
+    "Port": 587,
+    "UseSsl": true,
+    "From": "noreply@brainmemo.vn",
+    "FromName": "BrainMemo LMS",
+    "Username": "CHANGE_ME",
+    "Password": "CHANGE_ME"
+  },
+  "GoogleAuth": {
+    "ClientId": "CHANGE_ME.apps.googleusercontent.com",
+    "ClientSecret": "CHANGE_ME"
+  },
+  "AI": {
+    "GeminiApiKey": "CHANGE_ME",
+    "GeminiModel": "gemini-2.5-flash"
+  },
+  "NotificationEmail": {
+    "WebBaseUrl": "https://brainmemo.vn"
+  },
+  "Cors": {
+    "AllowedOrigins": "https://brainmemo.vn"
+  },
+  "Swagger": {
+    "Enabled": false
+  }
+}

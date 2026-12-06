@@ -5,7 +5,7 @@ services:
     image: mysql:8.0
     restart: always
     env_file:
-      - path: ${SECRETS_DIR:-D:/Study/ĐA Học Máy Nâng Cao/BrainMemo-Secrets}/.env.production
+      - path: ${SECRETS_DIR:-./secrets}/.env.production
         required: false
       - path: ../.env.production
         required: false
@@ -40,7 +40,7 @@ services:
     image: pgsty/silo:latest
     restart: always
     env_file:
-      - path: ${SECRETS_DIR:-D:/Study/ĐA Học Máy Nâng Cao/BrainMemo-Secrets}/.env.production
+      - path: ${SECRETS_DIR:-./secrets}/.env.production
         required: false
       - path: ../.env.production
         required: false
@@ -68,7 +68,7 @@ services:
       minio:
         condition: service_healthy
     env_file:
-      - path: ${SECRETS_DIR:-D:/Study/ĐA Học Máy Nâng Cao/BrainMemo-Secrets}/.env.production
+      - path: ${SECRETS_DIR:-./secrets}/.env.production
         required: false
       - path: ../.env.production
         required: false
@@ -96,6 +96,9 @@ services:
         mc ilm rule ls "local/$$MINIO_BUCKET"
     restart: "no"
 
+  # Intentionally defaults to 1 replica (no hardcoded container_name so it stays scale-ready).
+  # Do NOT scale > 1 replica until OutboxDispatcher (FOR UPDATE SKIP LOCKED / distributed lock)
+  # and RateLimiting (Redis / distributed store) are made multi-instance safe.
   webapi:
     image: brainmemo-webapi:${IMAGE_TAG:-latest}
     build:
@@ -108,7 +111,7 @@ services:
       minio:
         condition: service_healthy
     env_file:
-      - path: ${SECRETS_DIR:-D:/Study/ĐA Học Máy Nâng Cao/BrainMemo-Secrets}/.env.production
+      - path: ${SECRETS_DIR:-./secrets}/.env.production
         required: false
       - path: ../.env.production
         required: false
