@@ -65,7 +65,7 @@ export function PublicProfilePage() {
   const { data: ownedCoursesData } = useProfileCoursesQuery(userId || '', {
     relation: 'OWNED',
     page: 1,
-    pageSize: 1,
+    pageSize: 20,
   });
 
   const handleOpenMessage = async () => {
@@ -105,8 +105,8 @@ export function PublicProfilePage() {
         return;
       }
 
-      const targetCourseId = ownedCoursesData?.items?.[0]?.id;
-      if (!targetCourseId) {
+      const ownedCourses = ownedCoursesData?.items ?? [];
+      if (ownedCourses.length === 0) {
         pushToast({
           title: 'Chưa thể nhắn tin',
           description: 'Người dùng này chưa có khóa học công khai nào để bắt đầu hội thoại.',
@@ -115,19 +115,37 @@ export function PublicProfilePage() {
         return;
       }
 
-      const conv = await unwrapApi(
-        apiClient.POST('/courses/{courseId}/messages/conversations', {
-          params: { path: { courseId: targetCourseId } },
-        })
-      );
-      await queryClient.invalidateQueries({ queryKey: messagingQueryKeys.all });
-      if (conv?.id) {
-        navigate(`/me/messages?c=${conv.id}`);
+      let lastErr: any = null;
+      for (const course of ownedCourses) {
+        if (!course.id) continue;
+        try {
+          const conv = await unwrapApi(
+            apiClient.POST('/courses/{courseId}/messages/conversations', {
+              params: { path: { courseId: course.id } },
+            })
+          );
+          await queryClient.invalidateQueries({ queryKey: messagingQueryKeys.all });
+          if (conv?.id) {
+            navigate(`/me/messages?c=${conv.id}`);
+            return;
+          }
+        } catch (err) {
+          lastErr = err;
+        }
       }
-    } catch {
+
+      pushToast({
+        title: 'Chưa thể nhắn tin',
+        description:
+          lastErr?.detail ||
+          lastErr?.message ||
+          'Bạn cần ghi danh vào một khóa học của tác giả này để nhắn tin.',
+        tone: 'error',
+      });
+    } catch (err: any) {
       pushToast({
         title: 'Không thể mở hội thoại',
-        description: 'Vui lòng thử lại sau.',
+        description: err?.detail || err?.message || 'Vui lòng thử lại sau.',
         tone: 'error',
       });
     } finally {
