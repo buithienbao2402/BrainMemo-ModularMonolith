@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/shared/ui';
 import { isRichDocumentJsonString, richJsonToHtml } from '@/features/content/lib/richTextDocument';
+import { useResourceDownloadUrlQuery } from '@/features/content/api/contentApi';
 import type { LearnBlockDto } from '../api/learningApi';
 import { useCompleteBlockMutation, useAnswerPracticeQuestionMutation } from '../api/learningApi';
 import { QuizBlockCard } from './QuizBlockCard';
@@ -82,6 +83,17 @@ export function BlockRenderer({
   const normalizedType = (block.blockType || '').replace(/_/g, '').toUpperCase();
   const isRichText = normalizedType === 'RICHTEXT' || normalizedType === 'RICH_TEXT';
 
+  const downloadUrlMatch = block.resourceUrl?.match(/\/courses\/([^/]+)\/resources\/([^/]+)\/download-url(?:\?|$)/);
+  const isDownloadUrlEndpoint = Boolean(downloadUrlMatch);
+  const resourceCourseId = downloadUrlMatch?.[1] || '';
+  const resourceId = downloadUrlMatch?.[2] || '';
+  const { data: resolvedDownloadData } = useResourceDownloadUrlQuery(resourceCourseId, resourceId, {
+    enabled: isDownloadUrlEndpoint,
+  });
+  const resolvedResourceUrl = isDownloadUrlEndpoint
+    ? (resolvedDownloadData?.url || undefined)
+    : (block.resourceUrl || undefined);
+
   const renderedHtml = isRichText && block.body
     ? (isRichDocumentJsonString(block.body) ? richJsonToHtml(block.body) : block.body)
     : '';
@@ -121,11 +133,15 @@ export function BlockRenderer({
       {normalizedType === 'IMAGE' && block.resourceUrl && (
         <div className="space-y-2.5 my-6">
           <div className="rounded-2xl overflow-hidden border border-border/70 bg-black/5 dark:bg-black/30 shadow-xs">
-            <img
-              src={block.resourceUrl}
-              alt={block.title || 'Hình ảnh bài học'}
-              className="rounded-2xl max-h-[480px] w-auto mx-auto object-contain transition-transform hover:scale-[1.01]"
-            />
+            {resolvedResourceUrl ? (
+              <img
+                src={resolvedResourceUrl}
+                alt={block.title || 'Hình ảnh bài học'}
+                className="rounded-2xl max-h-[480px] w-auto mx-auto object-contain transition-transform hover:scale-[1.01]"
+              />
+            ) : (
+              <div className="h-48 w-full animate-pulse bg-muted/40" />
+            )}
           </div>
           {block.body && (
             <p className="text-xs text-center text-muted-foreground italic font-medium">
@@ -139,7 +155,7 @@ export function BlockRenderer({
       {normalizedType === 'VIDEO' && (
         <div className="my-6">
           <VideoPlayerCard
-            videoUrl={block.resourceUrl}
+            videoUrl={resolvedResourceUrl}
             title={block.title}
             caption={block.body}
           />
@@ -150,7 +166,7 @@ export function BlockRenderer({
       {normalizedType === 'AUDIO' && (
         <div className="my-6">
           <AudioPlayerCard
-            audioUrl={block.resourceUrl}
+            audioUrl={resolvedResourceUrl}
             title={block.title}
             caption={block.body}
           />
@@ -163,7 +179,7 @@ export function BlockRenderer({
           <AttachmentCard
             fileName={block.title || 'bai-tap-mau-closure.zip'}
             fileSize="2.4 MB"
-            downloadUrl={block.resourceUrl}
+            downloadUrl={resolvedResourceUrl}
           />
         </div>
       )}
