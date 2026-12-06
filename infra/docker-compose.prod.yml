@@ -147,7 +147,12 @@ services:
       start_period: 5s
 
   nginx:
-    image: nginx:1.27-alpine
+    image: brainmemo-nginx-prod:${IMAGE_TAG:-latest}
+    build:
+      context: ./nginx
+      dockerfile: Dockerfile
+      args:
+        NGINX_CONF: nginx.prod.conf
     restart: always
     depends_on:
       webapi:
@@ -158,8 +163,7 @@ services:
       - "80:80"
       - "443:443"
     volumes:
-      - ./nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro
-      - ./certs:/etc/nginx/certs:ro
+      - ${HOST_SECRETS_DIR:-D:/Study/ĐA Học Máy Nâng Cao/BrainMemo-Secrets}/certs:/etc/nginx/certs:ro
     networks:
       - brainmemo_prod_net
     healthcheck:
