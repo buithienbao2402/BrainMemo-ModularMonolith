@@ -482,12 +482,12 @@ pipeline {
                 -f infra/docker-compose.staging.yml \
                 up -d --no-build --wait mysql minio mailpit
 
-              HAS_TABLES="$(docker compose --env-file "${ENV_FILE}" \
+              HAS_TABLES="$(echo "SHOW TABLES LIKE 'idn_user';" | docker compose --env-file "${ENV_FILE}" \
                 -f infra/docker-compose.yml \
                 -f infra/docker-compose.staging.yml \
-                exec -T mysql sh -c 'mysql -N -B -u root -p"$MYSQL_ROOT_PASSWORD" -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=\"$MYSQL_DATABASE\" AND table_name=\"idn_user\";"' 2>/dev/null || echo 0)"
+                exec -T mysql sh -c 'mysql -N -B -u root -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' | wc -l | tr -d '[:space:]')"
               if [ "${HAS_TABLES}" = "0" ] && [ -f "db/schema.sql" ]; then
-                DB_NAME="$(docker compose --env-file "${ENV_FILE}" -f infra/docker-compose.yml -f infra/docker-compose.staging.yml exec -T mysql printenv MYSQL_DATABASE | tr -d '\r\n')"
+                DB_NAME="$(docker compose --env-file "${ENV_FILE}" -f infra/docker-compose.yml -f infra/docker-compose.staging.yml exec -T mysql printenv MYSQL_DATABASE | tr -d '[:space:]')"
                 echo "Initializing Staging MySQL schema '${DB_NAME}' from db/schema.sql..."
                 sed "s/brainmemo_lms/${DB_NAME}/g" db/schema.sql | docker compose --env-file "${ENV_FILE}" \
                   -f infra/docker-compose.yml \
@@ -584,11 +584,11 @@ pipeline {
                 -f infra/docker-compose.prod.yml \
                 up -d --no-build --wait mysql minio
 
-              HAS_TABLES="$(docker compose --env-file "${ENV_FILE}" \
+              HAS_TABLES="$(echo "SHOW TABLES LIKE 'idn_user';" | docker compose --env-file "${ENV_FILE}" \
                 -f infra/docker-compose.prod.yml \
-                exec -T mysql sh -c 'mysql -N -B -u root -p"$MYSQL_ROOT_PASSWORD" -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=\"$MYSQL_DATABASE\" AND table_name=\"idn_user\";"' 2>/dev/null || echo 0)"
+                exec -T mysql sh -c 'mysql -N -B -u root -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' | wc -l | tr -d '[:space:]')"
               if [ "${HAS_TABLES}" = "0" ] && [ -f "db/schema.sql" ]; then
-                DB_NAME="$(docker compose --env-file "${ENV_FILE}" -f infra/docker-compose.prod.yml exec -T mysql printenv MYSQL_DATABASE | tr -d '\r\n')"
+                DB_NAME="$(docker compose --env-file "${ENV_FILE}" -f infra/docker-compose.prod.yml exec -T mysql printenv MYSQL_DATABASE | tr -d '[:space:]')"
                 echo "Initializing Production MySQL schema '${DB_NAME}' from db/schema.sql..."
                 sed "s/brainmemo_lms/${DB_NAME}/g" db/schema.sql | docker compose --env-file "${ENV_FILE}" \
                   -f infra/docker-compose.prod.yml \
