@@ -109,6 +109,91 @@ public sealed class MessagingRepository(MessagingDbContext dbContext) : IMessagi
         }
     }
 
+    private static volatile bool _blockTableEnsured;
+    private static readonly SemaphoreSlim BlockTableLock = new(1, 1);
+
+    private async Task EnsureBlockTableExistsAsync(CancellationToken ct)
+    {
+        if (_blockTableEnsured) return;
+
+        await BlockTableLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_blockTableEnsured) return;
+            await dbContext.Database.ExecuteSqlRawAsync(
+                """
+                CREATE TABLE IF NOT EXISTS msg_user_block (
+                  blocker_user_id BINARY(16) NOT NULL,
+                  blocked_user_id BINARY(16) NOT NULL,
+                  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+                  PRIMARY KEY (blocker_user_id, blocked_user_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+                """,
+                ct).ConfigureAwait(false);
+            _blockTableEnsured = true;
+        }
+        finally
+        {
+            BlockTableLock.Release();
+        }
+    }
+
+    public async Task DeleteConversationAsync(Conversation conversation, CancellationToken ct = default)
+    {
+        await dbContext.Messages
+            .Where(m => m.ConversationId == conversation.Id)
+            .ExecuteDeleteAsync(ct)
+            .ConfigureAwait(false);
+
+        dbContext.Conversations.Remove(conversation);
+    }
+
+    public async Task BlockUserAsync(Guid blockerUserId, Guid blockedUserId, DateTimeOffset createdAt, CancellationToken ct = default)
+    {
+        await EnsureBlockTableExistsAsync(ct).ConfigureAwait(false);
+        byte[] blockerBytes = blockerUserId.ToByteArray(true);
+        byte[] blockedBytes = blockedUserId.ToByteArray(true);
+        await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT IGNORE INTO msg_user_block (blocker_user_id, blocked_user_id, created_at) VALUES ({blockerBytes}, {blockedBytes}, {createdAt.UtcDateTime})",
+            ct).ConfigureAwait(false);
+    }
+
+    public async Task UnblockUserAsync(Guid blockerUserId, Guid blockedUserId, CancellationToken ct = default)
+    {
+        await EnsureBlockTableExistsAsync(ct).ConfigureAwait(false);
+        byte[] blockerBytes = blockerUserId.ToByteArray(true);
+        byte[] blockedBytes = blockedUserId.ToByteArray(true);
+        await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"DELETE FROM msg_user_block WHERE blocker_user_id = {blockerBytes} AND blocked_user_id = {blockedBytes}",
+            ct).ConfigureAwait(false);
+    }
+
+    public async Task<bool> IsBlockedBetweenAsync(Guid userA, Guid userB, CancellationToken ct = default)
+    {
+        await EnsureBlockTableExistsAsync(ct).ConfigureAwait(false);
+        byte[] bytesA = userA.ToByteArray(true);
+        byte[] bytesB = userB.ToByteArray(true);
+        int count = await dbContext.Database
+            .SqlQuery<int>(
+                $"SELECT COUNT(*) AS Value FROM msg_user_block WHERE (blocker_user_id = {bytesA} AND blocked_user_id = {bytesB}) OR (blocker_user_id = {bytesB} AND blocked_user_id = {bytesA})")
+            .SingleAsync(ct)
+            .ConfigureAwait(false);
+        return count > 0;
+    }
+
+    public async Task<bool> IsUserBlockedByAsync(Guid blockerUserId, Guid blockedUserId, CancellationToken ct = default)
+    {
+        await EnsureBlockTableExistsAsync(ct).ConfigureAwait(false);
+        byte[] blockerBytes = blockerUserId.ToByteArray(true);
+        byte[] blockedBytes = blockedUserId.ToByteArray(true);
+        int count = await dbContext.Database
+            .SqlQuery<int>(
+                $"SELECT COUNT(*) AS Value FROM msg_user_block WHERE blocker_user_id = {blockerBytes} AND blocked_user_id = {blockedBytes}")
+            .SingleAsync(ct)
+            .ConfigureAwait(false);
+        return count > 0;
+    }
+
     public Task SaveChangesAsync(CancellationToken ct = default) =>
         dbContext.SaveChangesAsync(ct);
 }

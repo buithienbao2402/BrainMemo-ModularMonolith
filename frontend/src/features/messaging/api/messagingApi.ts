@@ -104,6 +104,88 @@ export function useMarkConversationReadMutation(conversationId: string) {
   });
 }
 
+export function useOpenDirectConversationMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (targetUserId: string): Promise<ConversationDto> => {
+      return unwrapApi(
+        (apiClient as any).POST('/messages/conversations/direct', {
+          body: { targetUserId },
+        })
+      );
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: messagingQueryKeys.all });
+    },
+  });
+}
+
+export function useDeleteConversationMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (conversationId: string): Promise<void> => {
+      await unwrapApi(
+        (apiClient as any).DELETE('/messages/conversations/{id}', {
+          params: { path: { id: conversationId } },
+        })
+      );
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: messagingQueryKeys.all });
+    },
+  });
+}
+
+export function useBlockStatusQuery(targetUserId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['messaging', 'block', targetUserId] as const,
+    queryFn: async (): Promise<{ isBlockedByMe: boolean; isBlockedBetween: boolean }> => {
+      const res = (await unwrapApi(
+        (apiClient as any).GET('/messages/users/{targetUserId}/block', {
+          params: { path: { targetUserId } },
+        })
+      )) as { isBlockedByMe?: boolean; isBlockedBetween?: boolean };
+      return {
+        isBlockedByMe: Boolean(res?.isBlockedByMe),
+        isBlockedBetween: Boolean(res?.isBlockedBetween),
+      };
+    },
+    enabled: Boolean(targetUserId) && enabled,
+  });
+}
+
+export function useBlockUserMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (targetUserId: string): Promise<void> => {
+      await unwrapApi(
+        (apiClient as any).POST('/messages/users/{targetUserId}/block', {
+          params: { path: { targetUserId } },
+        })
+      );
+    },
+    onSuccess: (_data, targetUserId) => {
+      queryClient.invalidateQueries({ queryKey: ['messaging', 'block', targetUserId] });
+    },
+  });
+}
+
+export function useUnblockUserMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (targetUserId: string): Promise<void> => {
+      await unwrapApi(
+        (apiClient as any).DELETE('/messages/users/{targetUserId}/block', {
+          params: { path: { targetUserId } },
+        })
+      );
+    },
+    onSuccess: (_data, targetUserId) => {
+      queryClient.invalidateQueries({ queryKey: ['messaging', 'block', targetUserId] });
+    },
+  });
+}
+
 export function useUnreadMessagesCountQuery(enabled = true) {
   return useQuery({
     queryKey: messagingQueryKeys.unreadCount(),

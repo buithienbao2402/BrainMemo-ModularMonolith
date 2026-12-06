@@ -16,8 +16,12 @@ using MsgUserRefDto = BrainMemo.Messaging.Application.DTOs.MessagingUserRefDto;
 namespace BrainMemo.Messaging.Application.Commands;
 
 public sealed record OpenOrCreateConversationCommand(Guid CourseId, Guid StudentUserId) : ICommand<ConversationDto>;
+public sealed record OpenOrCreateDirectConversationCommand(Guid RequesterUserId, Guid TargetUserId) : ICommand<ConversationDto>;
 public sealed record SendMessageCommand(Guid ConversationId, Guid SenderUserId, string Content, string? AttachmentUploadKey) : ICommand<MessageDto>;
 public sealed record MarkConversationReadCommand(Guid ConversationId, Guid ViewerUserId) : ICommand;
+public sealed record DeleteConversationCommand(Guid ConversationId, Guid RequesterUserId) : ICommand;
+public sealed record BlockUserCommand(Guid BlockerUserId, Guid TargetUserId) : ICommand;
+public sealed record UnblockUserCommand(Guid BlockerUserId, Guid TargetUserId) : ICommand;
 
 public sealed class MessagingCommandHandler(
     IMessagingRepository repository,
@@ -26,8 +30,12 @@ public sealed class MessagingCommandHandler(
     IEventBus eventBus,
     IClock clock)
     : ICommandHandler<OpenOrCreateConversationCommand, ConversationDto>,
+      ICommandHandler<OpenOrCreateDirectConversationCommand, ConversationDto>,
       ICommandHandler<SendMessageCommand, MessageDto>,
-      ICommandHandler<MarkConversationReadCommand>
+      ICommandHandler<MarkConversationReadCommand>,
+      ICommandHandler<DeleteConversationCommand>,
+      ICommandHandler<BlockUserCommand>,
+      ICommandHandler<UnblockUserCommand>
 {
     public async Task<Result<ConversationDto>> Handle(OpenOrCreateConversationCommand request, CancellationToken ct)
     {
@@ -46,12 +54,6 @@ public sealed class MessagingCommandHandler(
         if (access.IsOwner)
         {
             return Result.Failure<ConversationDto>(Error.Validation("Chủ khóa không thể tự mở hội thoại với chính mình."));
-        }
-
-        bool isActiveLearner = string.Equals(access.EnrollmentStatus, "ACTIVE", StringComparison.OrdinalIgnoreCase);
-        if (!isActiveLearner)
-        {
-            return Result.Failure<ConversationDto>(Error.Forbidden("Bạn cần ghi danh vào khóa học để nhắn tin với giảng viên."));
         }
 
         Conversation? conversation = await repository
@@ -75,6 +77,38 @@ public sealed class MessagingCommandHandler(
         return Result.Success(await BuildConversationDtoAsync(conversation, unreadCount, ct).ConfigureAwait(false));
     }
 
+    public async Task<Result<ConversationDto>> Handle(OpenOrCreateDirectConversationCommand request, CancellationToken ct)
+    {
+        if (request.TargetUserId == Guid.Empty || request.RequesterUserId == request.TargetUserId)
+        {
+            return Result.Failure<ConversationDto>(Error.Validation("Không thể tự mở hội thoại với chính mình."));
+        }
+
+        (Guid userA, Guid userB) = request.RequesterUserId.CompareTo(request.TargetUserId) <= 0
+            ? (request.RequesterUserId, request.TargetUserId)
+            : (request.TargetUserId, request.RequesterUserId);
+
+        Conversation? conversation = await repository
+            .FindConversationAsync(Guid.Empty, userA, userB, ct)
+            .ConfigureAwait(false);
+
+        DateTimeOffset now = clock.UtcNow;
+        if (conversation is null)
+        {
+            conversation = new Conversation(
+                Guid.NewGuid(),
+                Guid.Empty,
+                userA,
+                userB,
+                now);
+            await repository.AddConversationAsync(conversation, ct).ConfigureAwait(false);
+            await repository.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+
+        int unreadCount = await repository.CountUnreadInConversationAsync(conversation.Id, request.RequesterUserId, ct).ConfigureAwait(false);
+        return Result.Success(await BuildConversationDtoAsync(conversation, unreadCount, ct).ConfigureAwait(false));
+    }
+
     public async Task<Result<MessageDto>> Handle(SendMessageCommand request, CancellationToken ct)
     {
         Conversation? conversation = await repository.GetConversationByIdAsync(request.ConversationId, ct).ConfigureAwait(false);
@@ -86,6 +120,14 @@ public sealed class MessagingCommandHandler(
         if (!conversation.IsParticipant(request.SenderUserId))
         {
             return Result.Failure<MessageDto>(Error.Forbidden("Bạn không có quyền tham gia cuộc trò chuyện này."));
+        }
+
+        bool isBlocked = await repository
+            .IsBlockedBetweenAsync(conversation.StudentUserId, conversation.InstructorUserId, ct)
+            .ConfigureAwait(false);
+        if (isBlocked)
+        {
+            return Result.Failure<MessageDto>(Error.Forbidden("Không thể gửi tin nhắn vì người dùng đã bị chặn."));
         }
 
         DateTimeOffset now = clock.UtcNow;
@@ -148,11 +190,14 @@ public sealed class MessagingCommandHandler(
 
     private async Task<ConversationDto> BuildConversationDtoAsync(Conversation conv, int unreadCount, CancellationToken ct)
     {
-        string courseName = "Khóa học";
-        Result<IReadOnlyList<CourseSummaryDto>> summaries = courseContract.GetCourseSummaries([conv.CourseId], conv.StudentUserId);
-        if (summaries.IsSuccess && summaries.Value.Count > 0 && !string.IsNullOrWhiteSpace(summaries.Value[0].Name))
+        string courseName = conv.CourseId == Guid.Empty ? "Trao đổi trực tiếp" : "Khóa học";
+        if (conv.CourseId != Guid.Empty)
         {
-            courseName = summaries.Value[0].Name!;
+            Result<IReadOnlyList<CourseSummaryDto>> summaries = courseContract.GetCourseSummaries([conv.CourseId], conv.StudentUserId);
+            if (summaries.IsSuccess && summaries.Value.Count > 0 && !string.IsNullOrWhiteSpace(summaries.Value[0].Name))
+            {
+                courseName = summaries.Value[0].Name!;
+            }
         }
 
         Dictionary<Guid, MsgUserRefDto> profiles = new();
@@ -183,5 +228,45 @@ public sealed class MessagingCommandHandler(
             conv.LastMessagePreview,
             unreadCount,
             conv.CreatedAt);
+    }
+
+    public async Task<Result> Handle(DeleteConversationCommand request, CancellationToken ct)
+    {
+        Conversation? conversation = await repository.GetConversationByIdAsync(request.ConversationId, ct).ConfigureAwait(false);
+        if (conversation is null)
+        {
+            return Result.Failure(Error.NotFound("Không tìm thấy cuộc trò chuyện."));
+        }
+
+        if (!conversation.IsParticipant(request.RequesterUserId))
+        {
+            return Result.Failure(Error.Forbidden("Bạn không có quyền xóa cuộc trò chuyện này."));
+        }
+
+        await repository.DeleteConversationAsync(conversation, ct).ConfigureAwait(false);
+        await repository.SaveChangesAsync(ct).ConfigureAwait(false);
+        return Result.Success();
+    }
+
+    public async Task<Result> Handle(BlockUserCommand request, CancellationToken ct)
+    {
+        if (request.TargetUserId == Guid.Empty || request.BlockerUserId == request.TargetUserId)
+        {
+            return Result.Failure(Error.Validation("Không thể chặn chính mình."));
+        }
+
+        await repository.BlockUserAsync(request.BlockerUserId, request.TargetUserId, clock.UtcNow, ct).ConfigureAwait(false);
+        return Result.Success();
+    }
+
+    public async Task<Result> Handle(UnblockUserCommand request, CancellationToken ct)
+    {
+        if (request.TargetUserId == Guid.Empty)
+        {
+            return Result.Failure(Error.Validation("Người dùng không hợp lệ."));
+        }
+
+        await repository.UnblockUserAsync(request.BlockerUserId, request.TargetUserId, ct).ConfigureAwait(false);
+        return Result.Success();
     }
 }

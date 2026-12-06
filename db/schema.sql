@@ -1082,6 +1082,13 @@ CREATE TABLE msg_message (
   CONSTRAINT fk_msg_message_conv FOREIGN KEY (conversation_id) REFERENCES msg_conversation (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+CREATE TABLE msg_user_block (
+  blocker_user_id BINARY(16)  NOT NULL,
+  blocked_user_id BINARY(16)  NOT NULL,
+  created_at      DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (blocker_user_id, blocked_user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 -- =======================================
 -- SYSTEM SETTINGS (sys_) - 1 bang (DEC-12)
 -- =======================================
