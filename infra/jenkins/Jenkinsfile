@@ -397,6 +397,12 @@ pipeline {
                 --build-arg VITE_API_BASE_URL=/api/v1 \
                 --build-arg VITE_USE_MOCK=false \
                 -t "brainmemo-frontend:${IMAGE_TAG}" .
+              docker build -f infra/nginx/Dockerfile \
+                --build-arg NGINX_CONF=nginx.conf \
+                -t "brainmemo-nginx:${IMAGE_TAG}" infra/nginx
+              docker build -f infra/nginx/Dockerfile \
+                --build-arg NGINX_CONF=nginx.prod.conf \
+                -t "brainmemo-nginx-prod:${IMAGE_TAG}" infra/nginx
 
               if [ -f ai-service/Dockerfile ]; then
                 docker build -f ai-service/Dockerfile -t "brainmemo-ai-service:${IMAGE_TAG}" ai-service
@@ -459,12 +465,29 @@ pipeline {
               docker compose --env-file "${ENV_FILE}" \
                 -f infra/docker-compose.yml \
                 -f infra/docker-compose.staging.yml \
-                up -d --no-build --wait mysql minio mailpit webapi frontend nginx
+                up -d --no-build --wait mysql minio mailpit
+
+              HAS_TABLES="$(docker compose --env-file "${ENV_FILE}" \
+                -f infra/docker-compose.yml \
+                -f infra/docker-compose.staging.yml \
+                exec -T mysql sh -c 'mysql -N -B -u root -p"$MYSQL_ROOT_PASSWORD" -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=\"$MYSQL_DATABASE\" AND table_name=\"idn_users\";"' 2>/dev/null || echo 0)"
+              if [ "${HAS_TABLES}" = "0" ] && [ -f "db/schema.sql" ]; then
+                echo "Initializing Staging MySQL schema from db/schema.sql..."
+                docker compose --env-file "${ENV_FILE}" \
+                  -f infra/docker-compose.yml \
+                  -f infra/docker-compose.staging.yml \
+                  exec -T mysql sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' < db/schema.sql
+              fi
 
               docker compose --env-file "${ENV_FILE}" \
                 -f infra/docker-compose.yml \
                 -f infra/docker-compose.staging.yml \
                 up --no-build --exit-code-from minio-init minio-init
+
+              docker compose --env-file "${ENV_FILE}" \
+                -f infra/docker-compose.yml \
+                -f infra/docker-compose.staging.yml \
+                up -d --no-build --wait webapi frontend nginx
 
               if command -v curl >/dev/null 2>&1; then
                 CHECK_URL="${STAGING_URL}"
@@ -535,19 +558,33 @@ pipeline {
                 exit 1
               fi
 
-              if [ ! -f "infra/certs/origin.pem" ] || [ ! -f "infra/certs/origin.key" ]; then
-                echo "ERROR: Thieu SSL cert 'infra/certs/origin.pem' hoac 'infra/certs/origin.key' cho Nginx Production."
+              if [ ! -f "${SECRETS_DIR}/certs/origin.pem" ] || [ ! -f "${SECRETS_DIR}/certs/origin.key" ]; then
+                echo "ERROR: Thieu SSL cert '${SECRETS_DIR}/certs/origin.pem' hoac '${SECRETS_DIR}/certs/origin.key' cho Nginx Production."
                 exit 1
               fi
 
               echo "Deploying Production with IMAGE_TAG=${IMAGE_TAG} and SECRETS_DIR=${SECRETS_DIR}..."
               docker compose --env-file "${ENV_FILE}" \
                 -f infra/docker-compose.prod.yml \
-                up -d --no-build --wait mysql minio webapi frontend nginx
+                up -d --no-build --wait mysql minio
+
+              HAS_TABLES="$(docker compose --env-file "${ENV_FILE}" \
+                -f infra/docker-compose.prod.yml \
+                exec -T mysql sh -c 'mysql -N -B -u root -p"$MYSQL_ROOT_PASSWORD" -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=\"$MYSQL_DATABASE\" AND table_name=\"idn_users\";"' 2>/dev/null || echo 0)"
+              if [ "${HAS_TABLES}" = "0" ] && [ -f "db/schema.sql" ]; then
+                echo "Initializing Production MySQL schema from db/schema.sql..."
+                docker compose --env-file "${ENV_FILE}" \
+                  -f infra/docker-compose.prod.yml \
+                  exec -T mysql sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' < db/schema.sql
+              fi
 
               docker compose --env-file "${ENV_FILE}" \
                 -f infra/docker-compose.prod.yml \
                 up --no-build --exit-code-from minio-init minio-init
+
+              docker compose --env-file "${ENV_FILE}" \
+                -f infra/docker-compose.prod.yml \
+                up -d --no-build --wait webapi frontend nginx
 
               if command -v curl >/dev/null 2>&1; then
                 echo "Running Production Nginx health check..."
