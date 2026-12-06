@@ -21,6 +21,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  useToast,
 } from '@/shared/ui';
 import {
   useConversationsQuery,
@@ -54,6 +55,7 @@ function formatMessageTime(dateString?: string): string {
 
 export function MessagesPage() {
   const { user } = useAuth();
+  const { pushToast } = useToast();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -125,12 +127,14 @@ export function MessagesPage() {
 
   // Mark as read when active conversation changes
   useEffect(() => {
-    if (activeId) {
-      markReadMutation.mutate();
+    if (!activeId) return;
+    if (isMock) {
       markStoredConversationAsRead(activeId);
       setStoredConvs(getStoredConversations());
+    } else if ((activeConv?.unreadCount ?? 0) > 0) {
+      markReadMutation.mutate();
     }
-  }, [activeId]);
+  }, [activeId, isMock]);
 
   // Scroll to bottom on message updates
   useEffect(() => {
@@ -159,8 +163,10 @@ export function MessagesPage() {
   const handleSelectConv = (id: string) => {
     setSearchParams({ c: id });
     setMobileChatView(true);
-    markStoredConversationAsRead(id);
-    setStoredConvs(getStoredConversations());
+    if (isMock) {
+      markStoredConversationAsRead(id);
+      setStoredConvs(getStoredConversations());
+    }
   };
 
   const handleSend = async (e: React.FormEvent) => {
@@ -168,35 +174,38 @@ export function MessagesPage() {
     const trimmed = inputText.trim();
     if (!trimmed || !activeId) return;
 
-    const now = new Date();
-    const timeDisplay = now.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    if (isMock) {
+      const now = new Date();
+      const timeDisplay = now.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+      const newMsg: StoredMessage = {
+        id: `msg-${Date.now()}`,
+        conversationId: activeId,
+        senderUserId: user?.id || 'user-quang',
+        senderName: `${user?.email || 'Bạn'} (Bạn)`,
+        content: trimmed,
+        createdAt: now.toISOString(),
+        timeDisplay,
+        readAt: timeDisplay,
+      };
+      appendStoredMessage(activeId, newMsg);
+      setLocalMessagesMap((prev) => ({
+        ...prev,
+        [activeId]: [...(prev[activeId] ?? getStoredMessages(activeId)), newMsg],
+      }));
+      setStoredConvs(getStoredConversations());
+      setInputText('');
+      return;
+    }
 
-    // Create optimistic / local message
-    const newMsg: StoredMessage = {
-      id: `msg-${Date.now()}`,
-      conversationId: activeId,
-      senderUserId: user?.id || 'user-quang',
-      senderName: 'Quang Trần (Bạn)',
-      content: trimmed,
-      createdAt: now.toISOString(),
-      timeDisplay,
-      readAt: timeDisplay,
-    };
-
-    // Update local state immediately
-    appendStoredMessage(activeId, newMsg);
-    setLocalMessagesMap((prev) => ({
-      ...prev,
-      [activeId]: [...(prev[activeId] ?? getStoredMessages(activeId)), newMsg],
-    }));
-    setStoredConvs(getStoredConversations());
-    setInputText('');
-
-    // Send via API (silently catch if mock mode)
     try {
       await sendMutation.mutateAsync(trimmed);
+      setInputText('');
     } catch {
-      // API call failure in local mock mode is expected and handled gracefully
+      pushToast({
+        title: 'Gửi tin nhắn thất bại',
+        description: 'Không thể gửi tin nhắn. Vui lòng thử lại.',
+        tone: 'error',
+      });
     }
   };
 
@@ -249,9 +258,16 @@ export function MessagesPage() {
   const peer = activeConv
     ? (activeConv.student?.id === user?.id ? activeConv.instructor : activeConv.student)
     : null;
-  const peerName = peer?.displayName || 'TS. Hoàng Minh Trí';
+  const peerName = peer?.displayName || '';
   const roleLabel = (activeConv as any)?.instructor?.roleLabel;
-  const isPeerOnline = (activeConv as any)?.instructor?.isOnline !== false;
+  const isPeerOnline = isMock && (activeConv as any)?.instructor?.isOnline !== false;
+  const firstMessageDateLabel = messages[0]?.createdAt
+    ? new Date(messages[0].createdAt).toLocaleDateString('vi-VN', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      })
+    : '';
 
   return (
     // FIX 1: chiều cao = viewport - header, không cho trang tự cuộn
@@ -455,6 +471,20 @@ export function MessagesPage() {
               mobileChatView ? 'flex' : 'hidden md:flex'
             )}
           >
+            {!activeConv ? (
+              <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
+                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#f97316]/10 text-[#f97316] mb-4">
+                  <MessageSquare className="h-7 w-7" />
+                </div>
+                <h2 className="text-base font-semibold text-foreground">
+                  Chưa có cuộc hội thoại nào được chọn
+                </h2>
+                <p className="mt-1.5 max-w-sm text-xs text-muted-foreground">
+                  Chọn một cuộc hội thoại ở danh sách bên trái, hoặc mở trang khóa học / hồ sơ tác giả để bắt đầu nhắn tin.
+                </p>
+              </div>
+            ) : (
+              <>
             {/* Chat Header */}
             <div className="flex h-16 shrink-0 items-center justify-between border-b border-border bg-card/90 px-4 sm:px-6 backdrop-blur dark:border-[#27272a] dark:bg-[#121215]/80">
               <div className="flex items-center gap-3">
@@ -477,7 +507,7 @@ export function MessagesPage() {
                     />
                   ) : (
                     <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f97316]/15 font-bold text-xs text-[#f97316] dark:bg-[#f97316]/20">
-                      {peerName.charAt(0).toUpperCase()}
+                      {(peerName || 'U').charAt(0).toUpperCase()}
                     </div>
                   )}
                   {isPeerOnline && (
@@ -497,10 +527,16 @@ export function MessagesPage() {
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
-                    <span>Đang trực tuyến</span>
-                  </div>
+                  {activeConv.courseName ? (
+                    <div className="text-xs text-muted-foreground truncate max-w-[280px]">
+                      {activeConv.courseName}
+                    </div>
+                  ) : isPeerOnline ? (
+                    <div className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
+                      <span>Đang trực tuyến</span>
+                    </div>
+                  ) : null}
                 </div>
               </div>
 
@@ -509,7 +545,7 @@ export function MessagesPage() {
                 <button
                   type="button"
                   className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground transition dark:hover:bg-neutral-800 dark:hover:text-white"
-                  title="Tùy chọn hội thoại"
+                  title="Xem hồ sơ"
                   onClick={() => {
                     if (peer?.id) {
                       navigate(`/users/${peer.id}`);
@@ -524,20 +560,27 @@ export function MessagesPage() {
             {/* Chat Body — FIX 4: min-h-0 */}
             <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 scrollbar-thin bg-muted/20 dark:bg-[#0f0f12]">
               {/* Date Header Pill */}
-              <div className="flex justify-center my-2">
-                <span className="rounded-full border border-border bg-card px-4 py-1 text-xs text-muted-foreground shadow-2xs dark:border-neutral-800/80 dark:bg-[#1c1c20] dark:text-neutral-400">
-                  Hôm nay, 16 Tháng 11, 2026
-                </span>
-              </div>
+              {firstMessageDateLabel ? (
+                <div className="flex justify-center my-2">
+                  <span className="rounded-full border border-border bg-card px-4 py-1 text-xs text-muted-foreground shadow-2xs dark:border-neutral-800/80 dark:bg-[#1c1c20] dark:text-neutral-400">
+                    {firstMessageDateLabel}
+                  </span>
+                </div>
+              ) : (
+                <div className="flex justify-center py-8 text-xs text-muted-foreground">
+                  Chưa có tin nhắn nào. Hãy gửi lời chào để bắt đầu trao đổi!
+                </div>
+              )}
 
               {/* Messages list */}
               {messages.map((rawMsg) => {
                 const msg = rawMsg as StoredMessage;
                 const isMe =
                   msg.senderUserId === user?.id ||
-                  msg.senderUserId === 'user-quang' ||
-                  msg.senderUserId === 'current-user' ||
-                  msg.senderName?.includes('(Bạn)');
+                  (isMock &&
+                    (msg.senderUserId === 'user-quang' ||
+                      msg.senderUserId === 'current-user' ||
+                      msg.senderName?.includes('(Bạn)')));
 
                 const timeStr = msg.timeDisplay || formatMessageTime(msg.createdAt);
 
@@ -547,7 +590,9 @@ export function MessagesPage() {
                       {/* Name & Time Header */}
                       <div className="mb-1 flex items-center gap-2 justify-end text-xs">
                         <span className="text-muted-foreground dark:text-neutral-400">{timeStr}</span>
-                        <span className="font-semibold text-[#f97316]">Quang Trần (Bạn)</span>
+                        <span className="font-semibold text-[#f97316]">
+                          {user?.email ? `${user.email} (Bạn)` : 'Bạn'}
+                        </span>
                       </div>
 
                       {/* Orange Bubble */}
@@ -617,7 +662,7 @@ export function MessagesPage() {
 
                 <Button
                   type="submit"
-                  disabled={!inputText.trim()}
+                  disabled={!inputText.trim() || sendMutation.isPending}
                   className="flex shrink-0 items-center gap-1.5 rounded-xl bg-[#f97316] px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-[#ea580c] disabled:opacity-40 transition"
                 >
                   <span>Gửi</span>
@@ -625,6 +670,8 @@ export function MessagesPage() {
                 </Button>
               </form>
             </div>
+              </>
+            )}
           </div>
         </div>
       </div>

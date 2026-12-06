@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   MessageSquare,
 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { apiClient, unwrapApi } from '@/shared/api';
 import { useAuth } from '@/shared/hooks';
 import {
   Button,
@@ -16,6 +18,7 @@ import {
   ErrorState,
   Pagination,
   Skeleton,
+  useToast,
 } from '@/shared/ui';
 import {
   usePublicProfileQuery,
@@ -23,15 +26,18 @@ import {
   type ProfileCourseRelation,
 } from '../api/profileApi';
 import defaultCourseCover from '@/assets/courses';
-import { getOrCreateUserConversation } from '@/features/messaging';
+import { getOrCreateUserConversation, messagingQueryKeys } from '@/features/messaging';
 
 export function PublicProfilePage() {
   const { userId } = useParams<{ userId: string }>();
   const { user: currentUser } = useAuth();
+  const { pushToast } = useToast();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
 
   const [relation, setRelation] = useState<ProfileCourseRelation>('ENROLLED');
   const [page, setPage] = useState(1);
+  const [isOpeningChat, setIsOpeningChat] = useState(false);
   const pageSize = 8;
 
   const isOwnProfile = Boolean(currentUser && currentUser.id === userId);
@@ -55,6 +61,79 @@ export function PublicProfilePage() {
     page,
     pageSize,
   });
+
+  const { data: ownedCoursesData } = useProfileCoursesQuery(userId || '', {
+    relation: 'OWNED',
+    page: 1,
+    pageSize: 1,
+  });
+
+  const handleOpenMessage = async () => {
+    const isMock = import.meta.env.VITE_USE_MOCK === 'true';
+    if (isMock) {
+      const convId = getOrCreateUserConversation({
+        userId: profile?.userId || userId || 'unknown-user',
+        displayName: profile?.displayName || 'Người dùng BrainMemo',
+        avatarUrl: profile?.avatarUrl || undefined,
+        roleBadge: 'Thành viên',
+        courseName: profile?.bio ? profile.bio.slice(0, 40) : 'Trao đổi cá nhân',
+      });
+      navigate(`/me/messages?c=${convId}`);
+      return;
+    }
+
+    if (!currentUser) {
+      navigate(`/login?next=${encodeURIComponent(`/users/${userId}`)}`);
+      return;
+    }
+
+    const targetUserId = profile?.userId || userId;
+    if (!targetUserId) return;
+
+    setIsOpeningChat(true);
+    try {
+      const listRes = await unwrapApi(
+        apiClient.GET('/messages/conversations', {
+          params: { query: { page: 1, pageSize: 50 } },
+        })
+      );
+      const existing = listRes?.items?.find(
+        (c) => c.instructor?.id === targetUserId || c.student?.id === targetUserId
+      );
+      if (existing?.id) {
+        navigate(`/me/messages?c=${existing.id}`);
+        return;
+      }
+
+      const targetCourseId = ownedCoursesData?.items?.[0]?.id;
+      if (!targetCourseId) {
+        pushToast({
+          title: 'Chưa thể nhắn tin',
+          description: 'Người dùng này chưa có khóa học công khai nào để bắt đầu hội thoại.',
+          tone: 'default',
+        });
+        return;
+      }
+
+      const conv = await unwrapApi(
+        apiClient.POST('/courses/{courseId}/messages/conversations', {
+          params: { path: { courseId: targetCourseId } },
+        })
+      );
+      await queryClient.invalidateQueries({ queryKey: messagingQueryKeys.all });
+      if (conv?.id) {
+        navigate(`/me/messages?c=${conv.id}`);
+      }
+    } catch {
+      pushToast({
+        title: 'Không thể mở hội thoại',
+        description: 'Vui lòng thử lại sau.',
+        tone: 'error',
+      });
+    } finally {
+      setIsOpeningChat(false);
+    }
+  };
 
   const getInitials = (name?: string) => {
     if (!name) return 'U';
@@ -185,20 +264,12 @@ export function PublicProfilePage() {
               type="button"
               variant="primary"
               size="sm"
+              disabled={isOpeningChat}
               className="shrink-0 bg-brand-orange hover:bg-brand-orange/90 text-white font-medium"
-              onClick={() => {
-                const convId = getOrCreateUserConversation({
-                  userId: profile.userId || userId || 'unknown-user',
-                  displayName: profile.displayName || 'Người dùng BrainMemo',
-                  avatarUrl: profile.avatarUrl || undefined,
-                  roleBadge: 'Thành viên',
-                  courseName: profile.bio ? profile.bio.slice(0, 40) : 'Trao đổi cá nhân',
-                });
-                navigate(`/me/messages?c=${convId}`);
-              }}
+              onClick={handleOpenMessage}
             >
               <MessageSquare className="h-4 w-4 mr-1.5" />
-              Nhắn tin
+              {isOpeningChat ? 'Đang mở...' : 'Nhắn tin'}
             </Button>
           )}
         </div>
