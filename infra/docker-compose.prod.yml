@@ -118,7 +118,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_HTTP_PORTS: "8080"
     volumes:
-      - ${SECRETS_DIR:-D:/Study/ĐA Học Máy Nâng Cao/BrainMemo-Secrets}/appsettings.Production.json:/app/appsettings.Production.json:ro
+      - ${HOST_SECRETS_DIR:-D:/Study/ĐA Học Máy Nâng Cao/BrainMemo-Secrets}/appsettings.Production.json:/app/appsettings.Production.json:ro
     networks:
       - brainmemo_prod_net
     healthcheck:

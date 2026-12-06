@@ -31,4 +31,4 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Staging
     volumes:
-      - ${SECRETS_DIR:-D:/Study/ĐA Học Máy Nâng Cao/BrainMemo-Secrets}/appsettings.Staging.json:/app/appsettings.Staging.json:ro
+      - ${HOST_SECRETS_DIR:-D:/Study/ĐA Học Máy Nâng Cao/BrainMemo-Secrets}/appsettings.Staging.json:/app/appsettings.Staging.json:ro

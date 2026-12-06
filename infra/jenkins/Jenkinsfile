@@ -15,8 +15,13 @@ pipeline {
     )
     string(
       name: 'SECRETS_DIR',
+      defaultValue: '/secrets',
+      description: 'Thu muc secrets ben trong Jenkins agent (mac dinh /secrets da mount tu host)'
+    )
+    string(
+      name: 'HOST_SECRETS_DIR',
       defaultValue: 'D:/Study/ĐA Học Máy Nâng Cao/BrainMemo-Secrets',
-      description: 'Thu muc chua .env.staging, appsettings.Staging.json, .env.production, appsettings.Production.json'
+      description: 'Duong dan thu muc secrets tren may host (de Docker daemon mount appsettings.*.json)'
     )
     string(
       name: 'STAGING_URL',
@@ -429,6 +434,7 @@ pipeline {
         script {
           withEnv([
             "SECRETS_DIR=${params.SECRETS_DIR}",
+            "HOST_SECRETS_DIR=${params.HOST_SECRETS_DIR}",
             "STAGING_URL=${params.STAGING_URL}"
           ]) {
             sh '''
@@ -509,7 +515,8 @@ pipeline {
       steps {
         script {
           withEnv([
-            "SECRETS_DIR=${params.SECRETS_DIR}"
+            "SECRETS_DIR=${params.SECRETS_DIR}",
+            "HOST_SECRETS_DIR=${params.HOST_SECRETS_DIR}"
           ]) {
             sh '''
               set -eu
