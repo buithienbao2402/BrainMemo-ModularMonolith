@@ -153,7 +153,7 @@ export interface PagedListResponse<T> {
 export interface CreateReportRequest {
   targetType: ReportTargetType;
   targetId: string;
-  reason: string;
+  reasonCode: string;
   description?: string;
   evidenceUrls?: string[];
 }

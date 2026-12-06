@@ -48,6 +48,7 @@ public sealed class NotificationModule : IModule
         services.TryAddScoped<IEmailSender, SmtpEmailSender>();
 
         services.AddScoped<IIntegrationEventHandler<EmailVerificationRequested>, EmailVerificationRequestedEventHandler>();
+        services.AddScoped<IIntegrationEventHandler<EmailVerified>, EmailVerifiedEventHandler>();
         services.AddScoped<IIntegrationEventHandler<PasswordResetRequested>, PasswordResetRequestedEventHandler>();
         services.AddScoped<IIntegrationEventHandler<AccountLocked>, AccountLockedEventHandler>();
         services.AddScoped<IIntegrationEventHandler<EnrollmentChanged>, EnrollmentChangedEventHandler>();

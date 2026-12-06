@@ -245,17 +245,26 @@ export function CourseOverviewPage() {
 
               {/* Description */}
               <div className="pt-2 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                <p className={isDescExpanded ? '' : 'line-clamp-2'}>
-                  {course.description ||
-                    'Khóa học cung cấp lộ trình từ nền tảng cú pháp đến tư duy lập trình chuyên sâu, tích hợp thuật toán Spaced Repetition (SRS) giúp người học ghi nhớ kiến thức vĩnh viễn.'}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setIsDescExpanded(!isDescExpanded)}
-                  className="mt-1 text-xs font-semibold text-primary hover:underline focus:outline-none"
-                >
-                  {isDescExpanded ? 'Thu gọn' : 'Xem thêm'}
-                </button>
+                {course.description?.trim() ? (
+                  <>
+                    <p className={isDescExpanded ? '' : 'line-clamp-2'}>
+                      {course.description}
+                    </p>
+                    {course.description.trim().length > 140 && (
+                      <button
+                        type="button"
+                        onClick={() => setIsDescExpanded(!isDescExpanded)}
+                        className="mt-1 text-xs font-semibold text-primary hover:underline focus:outline-none"
+                      >
+                        {isDescExpanded ? 'Thu gọn' : 'Xem thêm'}
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <p className="italic text-muted-foreground/70">
+                    Chưa có mô tả giới thiệu cho khóa học này.
+                  </p>
+                )}
               </div>
             </div>
 

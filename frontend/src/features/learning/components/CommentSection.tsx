@@ -90,7 +90,9 @@ export function CommentSection({
   const { mutateAsync: resolveComment } = useResolveCommentMutation(courseId);
   const { mutateAsync: unresolveComment } = useUnresolveCommentMutation(courseId);
 
-  const comments = data?.items || [];
+  const isQaMode = Boolean(chapterId);
+  const rawComments = data?.items || [];
+  const comments = isQaMode ? rawComments : rawComments.filter((c) => !c.chapterId);
   const currentUserId = user?.id;
 
   const handleCreateRootComment = async (e: React.FormEvent) => {
@@ -100,19 +102,19 @@ export function CommentSection({
 
     try {
       await createComment({
-        title: newQuestionTitle.trim() || undefined,
+        title: isQaMode ? newQuestionTitle.trim() || undefined : undefined,
         content: trimmed,
         chapterId: chapterId || undefined,
       });
       setNewQuestionTitle('');
       setNewCommentText('');
       pushToast({
-        title: 'Đã gửi câu hỏi thành công',
+        title: isQaMode ? 'Đã gửi câu hỏi thành công' : 'Đã gửi bình luận thành công',
         tone: 'success',
       });
     } catch {
       pushToast({
-        title: 'Không thể gửi câu hỏi',
+        title: isQaMode ? 'Không thể gửi câu hỏi' : 'Không thể gửi bình luận',
         tone: 'error',
       });
     }
@@ -228,7 +230,7 @@ export function CommentSection({
           </div>
           <div>
             <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
-              <span>Hỏi đáp & Thảo luận</span>
+              <span>{isQaMode ? 'Hỏi đáp & Thảo luận' : 'Bình luận'}</span>
               <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
                 {comments.length}
               </span>
@@ -237,44 +239,48 @@ export function CommentSection({
         </div>
       </div>
 
-      {/* Q&A Search & Filter Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5">
-          {[
-            { key: 'ALL', label: 'Tất cả' },
-            { key: 'UNRESOLVED', label: 'Chưa giải đáp' },
-            { key: 'RESOLVED', label: 'Đã giải đáp' },
-            { key: 'MINE', label: 'Câu hỏi của tôi' },
-          ].map((tab) => (
-            <Button
-              key={tab.key}
-              type="button"
-              size="sm"
-              variant={qaFilter === tab.key ? 'primary' : 'outline'}
-              className="h-7 text-xs"
-              onClick={() => setQaFilter(tab.key as 'ALL' | 'UNRESOLVED' | 'RESOLVED' | 'MINE')}
-            >
-              {tab.label}
-            </Button>
-          ))}
+      {/* Q&A Search & Filter Bar (only in chapter Q&A mode) */}
+      {isQaMode ? (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { key: 'ALL', label: 'Tất cả' },
+              { key: 'UNRESOLVED', label: 'Chưa giải đáp' },
+              { key: 'RESOLVED', label: 'Đã giải đáp' },
+              { key: 'MINE', label: 'Câu hỏi của tôi' },
+            ].map((tab) => (
+              <Button
+                key={tab.key}
+                type="button"
+                size="sm"
+                variant={qaFilter === tab.key ? 'primary' : 'outline'}
+                className="h-7 text-xs"
+                onClick={() => setQaFilter(tab.key as 'ALL' | 'UNRESOLVED' | 'RESOLVED' | 'MINE')}
+              >
+                {tab.label}
+              </Button>
+            ))}
+          </div>
         </div>
-      </div>
+      ) : null}
 
-      {/* Composer: New Root Question */}
+      {/* Composer */}
       <form onSubmit={handleCreateRootComment} className="space-y-3">
-        <input
-          type="text"
-          value={newQuestionTitle}
-          onChange={(e) => setNewQuestionTitle(e.target.value)}
-          placeholder="Tiêu đề câu hỏi (tùy chọn)..."
-          maxLength={255}
-          className="w-full rounded-xl border border-input bg-background px-3.5 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        />
+        {isQaMode ? (
+          <input
+            type="text"
+            value={newQuestionTitle}
+            onChange={(e) => setNewQuestionTitle(e.target.value)}
+            placeholder="Tiêu đề câu hỏi (tùy chọn)..."
+            maxLength={255}
+            className="w-full rounded-xl border border-input bg-background px-3.5 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        ) : null}
         <div className="relative">
           <textarea
             value={newCommentText}
             onChange={(e) => setNewCommentText(e.target.value)}
-            placeholder="Đặt câu hỏi chi tiết về bài học này..."
+            placeholder={isQaMode ? 'Đặt câu hỏi chi tiết về bài học này...' : 'Nhập nội dung bình luận...'}
             maxLength={2000}
             rows={3}
             className="w-full rounded-xl border border-input bg-background p-3.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring resize-y"
@@ -290,7 +296,7 @@ export function CommentSection({
               className="flex items-center gap-1.5"
             >
               <Send className="h-3.5 w-3.5" />
-              <span>Đặt câu hỏi</span>
+              <span>{isQaMode ? 'Đặt câu hỏi' : 'Gửi bình luận'}</span>
             </Button>
           </div>
         </div>
@@ -307,7 +313,11 @@ export function CommentSection({
         ) : comments.length === 0 ? (
           <EmptyState
             title="Chưa có bình luận nào"
-            description="Hãy là người đầu tiên đặt câu hỏi hoặc chia sẻ cảm nhận về bài học này!"
+            description={
+              isQaMode
+                ? 'Hãy là người đầu tiên đặt câu hỏi hoặc chia sẻ cảm nhận về bài học này!'
+                : 'Hãy là người đầu tiên để lại bình luận về khóa học này!'
+            }
             icon={<MessageSquare className="h-8 w-8 text-muted-foreground" />}
           />
         ) : (
@@ -385,17 +395,19 @@ export function CommentSection({
                           Bạn
                         </span>
                       ) : null}
-                      {comment.isResolved ? (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full">
-                          <CheckCircle2 className="h-3 w-3" /> Đã giải đáp
-                        </span>
-                      ) : (
-                        <span className="text-[10px] font-medium bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full">
-                          Chờ giải đáp
-                        </span>
-                      )}
+                      {isQaMode ? (
+                        comment.isResolved ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full">
+                            <CheckCircle2 className="h-3 w-3" /> Đã giải đáp
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-medium bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full">
+                            Chờ giải đáp
+                          </span>
+                        )
+                      ) : null}
                     </div>
-                    {comment.title ? (
+                    {isQaMode && comment.title ? (
                       <h4 className="font-semibold text-sm text-foreground mt-1">{comment.title}</h4>
                     ) : null}
                     <span className="text-[11px] text-muted-foreground">
@@ -407,7 +419,7 @@ export function CommentSection({
 
                 {/* Resolve / Pin / Edit / Delete / Report actions */}
                 <div className="flex items-center gap-1">
-                  {(isOwner || comment.author.id === currentUserId) && !comment.isDeleted ? (
+                  {isQaMode && (isOwner || comment.author.id === currentUserId) && !comment.isDeleted ? (
                     <Button
                       variant="ghost"
                       size="icon"

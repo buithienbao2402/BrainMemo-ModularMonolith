@@ -11,7 +11,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@/shared/lib/utils';
 import { Button } from '@/shared/ui';
-import type { NotificationDto, NotificationType } from '../api/notificationApi';
+import { formatNotificationContent, type NotificationDto, type NotificationType } from '../api/notificationApi';
 
 interface NotificationItemProps {
   notification: NotificationDto;
@@ -64,6 +64,7 @@ export function NotificationItem({
 }: NotificationItemProps) {
   const navigate = useNavigate();
   const isUnread = !notification.readAt;
+  const { title, body } = formatNotificationContent(notification);
 
   const handleClick = () => {
     if (isUnread) {
@@ -109,16 +110,16 @@ export function NotificationItem({
               isUnread && 'font-semibold'
             )}
           >
-            {notification.title || 'Thông báo từ hệ thống'}
+            {title}
           </p>
           <span className="shrink-0 text-[11px] text-muted-foreground">
             {formatTimeAgo(notification.createdAt)}
           </span>
         </div>
 
-        {notification.body ? (
+        {body ? (
           <p className="line-clamp-2 text-xs text-muted-foreground">
-            {notification.body}
+            {body}
           </p>
         ) : null}
       </div>

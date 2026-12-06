@@ -6,7 +6,6 @@ import {
   Flag,
   Send,
   User,
-  X,
 } from 'lucide-react';
 import defaultCourseCover from '@/assets/courses';
 import {
@@ -94,7 +93,7 @@ function ReportModalContent({
       await createReport({
         targetType,
         targetId,
-        reason,
+        reasonCode: reason,
         description: description.trim(),
       });
 
@@ -106,11 +105,11 @@ function ReportModalContent({
 
       onClose();
     } catch (err: unknown) {
-      const errObj = err as { code?: string; status?: number; message?: string };
+      const errObj = err as { code?: string; status?: number; detail?: string; message?: string; title?: string };
       if (errObj?.code === 'DUPLICATE_REPORT' || errObj?.status === 409) {
         setErrorMsg('Bạn đã gửi báo cáo cho nội dung này trước đó và đang được xem xét.');
       } else {
-        setErrorMsg(errObj?.message || 'Không thể gửi báo cáo. Vui lòng thử lại sau.');
+        setErrorMsg(errObj?.detail || errObj?.message || errObj?.title || 'Không thể gửi báo cáo. Vui lòng thử lại sau.');
       }
     }
   };
@@ -118,23 +117,23 @@ function ReportModalContent({
   const reasons = isCourse ? COURSE_REASONS : COMMENT_REASONS;
 
   return (
-    <DialogContent className="max-w-[500px] p-0 overflow-hidden bg-[#14151a] border border-[#252632] rounded-2xl shadow-2xl text-zinc-100 gap-0">
+    <DialogContent className="max-w-[500px] p-0 overflow-hidden bg-card border border-border rounded-2xl shadow-2xl text-card-foreground gap-0">
       {/* Top gradient highlight border */}
       <div className="h-[3px] w-full bg-gradient-to-r from-[#ea580c] via-[#f43f5e] to-[#ef4444]" />
 
       <div className="p-6 space-y-5">
         {/* Header */}
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between pr-6">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#2a171a] border border-[#482026] flex items-center justify-center text-[#ef4444] shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-destructive/10 border border-destructive/25 flex items-center justify-center text-destructive shrink-0">
               {isCourse ? (
-                <Flag className="w-5 h-5 text-[#ef4444]" />
+                <Flag className="w-5 h-5 text-destructive" />
               ) : (
-                <AlertTriangle className="w-5 h-5 text-[#ef4444]" />
+                <AlertTriangle className="w-5 h-5 text-destructive" />
               )}
             </div>
             <div>
-              <DialogTitle className="text-lg font-bold text-white tracking-tight">
+              <DialogTitle className="text-lg font-bold text-foreground tracking-tight">
                 {isCourse ? 'Báo cáo khóa học' : 'Báo cáo bình luận'}
               </DialogTitle>
               {/* Hidden text for backward compatibility with existing tests */}
@@ -143,19 +142,12 @@ function ReportModalContent({
               </span>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-zinc-400 hover:text-white p-1 rounded-lg hover:bg-zinc-800 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {errorMsg ? (
-            <div className="flex items-start gap-2 rounded-xl bg-red-950/40 p-3 text-xs text-red-300 border border-red-800/60">
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-400" />
+            <div className="flex items-start gap-2 rounded-xl bg-destructive/10 p-3 text-xs text-destructive border border-destructive/30">
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-destructive" />
               <span>{errorMsg}</span>
             </div>
           ) : null}
@@ -163,40 +155,40 @@ function ReportModalContent({
           {/* Section 1: Target preview */}
           {isCourse ? (
             <div className="space-y-1.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block">
                 ĐỐI TƯỢNG BỊ BÁO CÁO
               </span>
-              <div className="bg-[#101116] border border-[#23242e] rounded-xl p-3 flex items-center gap-3.5">
-                <div className="relative w-28 h-16 rounded-lg overflow-hidden bg-zinc-800 flex-shrink-0 border border-zinc-700/40">
+              <div className="bg-muted/40 border border-border rounded-xl p-3 flex items-center gap-3.5">
+                <div className="relative w-28 h-16 rounded-lg overflow-hidden bg-muted flex-shrink-0 border border-border">
                   <img
                     src={targetThumbnailUrl || defaultCourseCover}
                     alt=""
                     className="w-full h-full object-cover"
                   />
-                  <span className="absolute bottom-1 right-1 bg-black/80 text-[10px] font-mono text-zinc-300 px-1 py-0.5 rounded">
+                  <span className="absolute bottom-1 right-1 bg-black/80 text-[10px] font-mono text-white px-1 py-0.5 rounded">
                     18:40
                   </span>
                 </div>
-                <div className="text-xs sm:text-sm font-semibold text-zinc-100 line-clamp-2 leading-snug">
+                <div className="text-xs sm:text-sm font-semibold text-foreground line-clamp-2 leading-snug">
                   {targetTitle || 'Lập trình Python chuyên sâu & Ứng dụng AI thực chiến'}
                 </div>
               </div>
             </div>
           ) : (
             <div className="space-y-1.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block">
                 BÌNH LUẬN BỊ GẮN CỜ
               </span>
-              <div className="bg-[#101116] border border-[#23242e] rounded-xl p-3.5 space-y-2">
+              <div className="bg-muted/40 border border-border rounded-xl p-3.5 space-y-2">
                 <div className="flex items-center gap-2">
-                  <div className="w-5 h-5 rounded-full bg-zinc-800 text-zinc-400 flex items-center justify-center">
+                  <div className="w-5 h-5 rounded-full bg-muted text-muted-foreground flex items-center justify-center">
                     <User className="w-3 h-3" />
                   </div>
-                  <span className="text-xs font-semibold text-zinc-200">
+                  <span className="text-xs font-semibold text-foreground">
                     {targetAuthorName || 'Người dùng ẩn danh'}
                   </span>
                 </div>
-                <div className="text-xs text-zinc-300 italic bg-[#161720] border border-[#242531] rounded-lg p-2.5 leading-relaxed">
+                <div className="text-xs text-muted-foreground italic bg-background border border-border rounded-lg p-2.5 leading-relaxed">
                   {targetContent ||
                     '“Dạy thế này mà cũng thu tiền à? Vào nhóm telegram xxx kiếm kèo x100 nhanh hơn học mấy cái lý thuyết rác rưởi này...”'}
                 </div>
@@ -208,9 +200,9 @@ function ReportModalContent({
           <div className="space-y-1.5">
             <label
               htmlFor="report-reason"
-              className="text-xs font-semibold text-zinc-200 flex items-center gap-1"
+              className="text-xs font-semibold text-foreground flex items-center gap-1"
             >
-              Lý do khiếu nại vi phạm <span className="text-red-500">*</span>
+              Lý do khiếu nại vi phạm <span className="text-destructive">*</span>
               <span className="sr-only">Lý do vi phạm</span>
             </label>
             <div className="relative">
@@ -218,7 +210,7 @@ function ReportModalContent({
                 id="report-reason"
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                className="w-full appearance-none bg-[#101116] border border-[#23242e] hover:border-zinc-600 rounded-xl px-3.5 py-2.5 pr-9 text-xs sm:text-sm text-zinc-200 focus:outline-none focus:border-red-500 transition-colors cursor-pointer"
+                className="w-full appearance-none bg-background border border-input hover:border-ring/60 rounded-xl px-3.5 py-2.5 pr-9 text-xs sm:text-sm text-foreground focus:outline-none focus:border-destructive transition-colors cursor-pointer"
               >
                 {reasons.map((r) => (
                   <option key={r.value} value={r.value}>
@@ -226,18 +218,18 @@ function ReportModalContent({
                   </option>
                 ))}
               </select>
-              <ChevronDown className="w-4 h-4 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
           </div>
 
           {/* Section 3: Description */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs">
-              <label htmlFor="report-desc" className="font-semibold text-zinc-200">
+              <label htmlFor="report-desc" className="font-semibold text-foreground">
                 {isCourse ? 'Mô tả chi tiết dấu hiệu vi phạm' : 'Mô tả hành vi vi phạm'}{' '}
-                <span className="text-red-500">*</span>
+                <span className="text-destructive">*</span>
               </label>
-              <span className="text-zinc-500 text-[11px] font-mono">
+              <span className="text-muted-foreground text-[11px] font-mono">
                 {description.length} / 1000
               </span>
             </div>
@@ -248,7 +240,7 @@ function ReportModalContent({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Mô tả cụ thể hành vi vi phạm, thời điểm hoặc nội dung liên quan..."
-              className="w-full bg-[#101116] border border-[#23242e] rounded-xl p-3.5 text-xs sm:text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-red-500 transition-colors min-h-[96px] resize-none leading-relaxed"
+              className="w-full bg-background border border-input rounded-xl p-3.5 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-destructive transition-colors min-h-[96px] resize-none leading-relaxed"
             />
           </div>
 
@@ -257,7 +249,7 @@ function ReportModalContent({
             <button
               type="button"
               onClick={onClose}
-              className="px-5 py-2.5 rounded-xl bg-[#181920] hover:bg-zinc-800 border border-[#2c2d38] text-xs font-semibold text-zinc-300 transition-colors"
+              className="px-5 py-2.5 rounded-xl bg-muted/60 hover:bg-muted border border-border text-xs font-semibold text-foreground transition-colors"
             >
               Hủy
             </button>
@@ -265,7 +257,7 @@ function ReportModalContent({
             <button
               type="submit"
               disabled={isPending}
-              className="px-5 py-2.5 rounded-xl bg-[#dc2626] hover:bg-[#b91c1c] disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-2 shadow-lg shadow-red-900/30 transition-colors"
+              className="px-5 py-2.5 rounded-xl bg-[#dc2626] hover:bg-[#b91c1c] disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-2 shadow-sm transition-colors"
             >
               <Send className="w-3.5 h-3.5" />
               <span>Gửi báo cáo vi phạm</span>
