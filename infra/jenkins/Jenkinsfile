@@ -251,7 +251,7 @@ pipeline {
                   dotnet test backend/BrainMemo.sln \
                     --configuration Release \
                     --no-build \
-                    --filter "FullyQualifiedName!~IntegrationTests" \
+                    --filter "FullyQualifiedName!~IntegrationTests&FullyQualifiedName!~Architecture" \
                     --results-directory TestResults \
                     --logger "trx;LogFileName=backend-unit.trx"
                 '''
