@@ -385,31 +385,46 @@ pipeline {
             DOCKER_BUILDKIT = '1'
           }
           steps {
-            sh '''
-              set -eu
-              docker compose -f infra/docker-compose.dev.yml config --quiet
-              docker compose --env-file infra/env/.env.example -f infra/docker-compose.yml -f infra/docker-compose.staging.yml config --quiet
-              docker compose --env-file infra/env/.env.example -f infra/docker-compose.prod.yml config --quiet
-              docker run --rm -i nginx:1.27-alpine sh -c 'cat > /etc/nginx/nginx.conf && nginx -t' < infra/nginx/nginx.conf
+            script {
+              withEnv(["SECRETS_DIR=${params.SECRETS_DIR}"]) {
+                sh '''
+                  set -eu
+                  docker compose -f infra/docker-compose.dev.yml config --quiet
+                  docker compose --env-file infra/env/.env.example -f infra/docker-compose.yml -f infra/docker-compose.staging.yml config --quiet
+                  docker compose --env-file infra/env/.env.example -f infra/docker-compose.prod.yml config --quiet
+                  docker run --rm -i nginx:1.27-alpine sh -c 'cat > /etc/nginx/nginx.conf && nginx -t' < infra/nginx/nginx.conf
 
-              docker build -f backend/Dockerfile -t "brainmemo-webapi:${IMAGE_TAG}" backend
-              docker build -f frontend/Dockerfile \
-                --build-arg VITE_API_BASE_URL=/api/v1 \
-                --build-arg VITE_USE_MOCK=false \
-                -t "brainmemo-frontend:${IMAGE_TAG}" .
-              docker build -f infra/nginx/Dockerfile \
-                --build-arg NGINX_CONF=nginx.conf \
-                -t "brainmemo-nginx:${IMAGE_TAG}" infra/nginx
-              docker build -f infra/nginx/Dockerfile \
-                --build-arg NGINX_CONF=nginx.prod.conf \
-                -t "brainmemo-nginx-prod:${IMAGE_TAG}" infra/nginx
+                  GOOGLE_CLIENT_ID=""
+                  for f in "${SECRETS_DIR}/.env.staging" "${SECRETS_DIR}/.env.production"; do
+                    if [ -f "$f" ] && [ -z "${GOOGLE_CLIENT_ID}" ]; then
+                      GOOGLE_CLIENT_ID="$(grep -E '^VITE_GOOGLE_CLIENT_ID=' "$f" | head -n1 | cut -d= -f2- | tr -d '\r"'\'' ' || true)"
+                    fi
+                  done
+                  if [ -z "${GOOGLE_CLIENT_ID}" ] && [ -f "${SECRETS_DIR}/appsettings.Staging.json" ]; then
+                    GOOGLE_CLIENT_ID="$(grep -oE '"ClientId"[[:space:]]*:[[:space:]]*"[^"]+"' "${SECRETS_DIR}/appsettings.Staging.json" | head -n1 | sed -E 's/.*"ClientId"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/' || true)"
+                  fi
 
-              if [ -f ai-service/Dockerfile ]; then
-                docker build -f ai-service/Dockerfile -t "brainmemo-ai-service:${IMAGE_TAG}" ai-service
-              else
-                echo "ai-service/Dockerfile not found; skipping ai-service Docker build."
-              fi
-            '''
+                  docker build -f backend/Dockerfile -t "brainmemo-webapi:${IMAGE_TAG}" backend
+                  docker build -f frontend/Dockerfile \
+                    --build-arg VITE_API_BASE_URL=/api/v1 \
+                    --build-arg VITE_USE_MOCK=false \
+                    --build-arg VITE_GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID}" \
+                    -t "brainmemo-frontend:${IMAGE_TAG}" .
+                  docker build -f infra/nginx/Dockerfile \
+                    --build-arg NGINX_CONF=nginx.conf \
+                    -t "brainmemo-nginx:${IMAGE_TAG}" infra/nginx
+                  docker build -f infra/nginx/Dockerfile \
+                    --build-arg NGINX_CONF=nginx.prod.conf \
+                    -t "brainmemo-nginx-prod:${IMAGE_TAG}" infra/nginx
+
+                  if [ -f ai-service/Dockerfile ]; then
+                    docker build -f ai-service/Dockerfile -t "brainmemo-ai-service:${IMAGE_TAG}" ai-service
+                  else
+                    echo "ai-service/Dockerfile not found; skipping ai-service Docker build."
+                  fi
+                '''
+              }
+            }
           }
         }
       }
