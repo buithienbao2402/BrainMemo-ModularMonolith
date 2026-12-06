@@ -5,6 +5,29 @@ export type ConversationDto = components['schemas']['ConversationDto'];
 export type MessageDto = components['schemas']['MessageDto'];
 export type PageMeta = components['schemas']['PageMeta'];
 
+export interface ConversationParticipantLike {
+  id?: string;
+  displayName?: string;
+  avatarUrl?: string | null;
+}
+
+/**
+ * Returns the other participant in a conversation relative to the current user.
+ */
+export function getConversationPeer<T extends ConversationParticipantLike>(
+  conv: { instructor?: T | null; student?: T | null } | null | undefined,
+  currentUserId?: string,
+): T | null {
+  if (!conv) return null;
+  if (currentUserId && conv.instructor?.id === currentUserId) {
+    return conv.student ?? conv.instructor ?? null;
+  }
+  if (currentUserId && conv.student?.id === currentUserId) {
+    return conv.instructor ?? conv.student ?? null;
+  }
+  return conv.instructor ?? conv.student ?? null;
+}
+
 export const messagingQueryKeys = {
   all: ['messaging'] as const,
   conversations: (params?: { courseId?: string; page?: number }) =>

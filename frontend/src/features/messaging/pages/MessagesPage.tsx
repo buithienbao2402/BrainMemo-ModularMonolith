@@ -33,6 +33,7 @@ import {
 } from '@/shared/ui';
 import { useMyProfileQuery } from '@/features/profile/api/profileApi';
 import {
+  getConversationPeer,
   useBlockStatusQuery,
   useBlockUserMutation,
   useConversationsQuery,
@@ -160,7 +161,7 @@ export function MessagesPage() {
   // Filter conversations based on search and tab
   const filteredConversations = useMemo(() => {
     return conversations.filter((c) => {
-      const peer = c.instructor ?? c.student;
+      const peer = getConversationPeer(c, user?.id);
       const peerName = (peer?.displayName || '').toLowerCase();
       const courseName = (c.courseName || '').toLowerCase();
       const q = searchQuery.toLowerCase().trim();
@@ -170,7 +171,7 @@ export function MessagesPage() {
 
       return matchesQuery && matchesFilter;
     });
-  }, [conversations, searchQuery, filterMode]);
+  }, [conversations, searchQuery, filterMode, user?.id]);
 
   const unreadCountTotal = useMemo(() => {
     return conversations.filter((c) => (c.unreadCount ?? 0) > 0).length;
@@ -271,14 +272,12 @@ export function MessagesPage() {
     setMobileChatView(true);
   };
 
-  const peer = activeConv
-    ? (activeConv.student?.id === user?.id ? activeConv.instructor : activeConv.student)
-    : null;
+  const peer = getConversationPeer(activeConv, user?.id);
   const peerName = peer?.displayName || '';
   const peerId = peer?.id || '';
   const { data: blockStatus } = useBlockStatusQuery(peerId, !isMock && Boolean(peerId));
-  const roleLabel = (activeConv as any)?.instructor?.roleLabel;
-  const isPeerOnline = isMock && (activeConv as any)?.instructor?.isOnline !== false;
+  const roleLabel = (peer as any)?.roleLabel;
+  const isPeerOnline = isMock && (peer as any)?.isOnline !== false;
   const firstMessageDateLabel = messages[0]?.createdAt
     ? new Date(messages[0].createdAt).toLocaleDateString('vi-VN', {
         day: 'numeric',
@@ -411,15 +410,15 @@ export function MessagesPage() {
                 </div>
               ) : (
                 filteredConversations.map((conv) => {
-                  const convPeer = conv.instructor ?? conv.student;
+                  const convPeer = getConversationPeer(conv, user?.id);
                   const isSelected = conv.id === activeId;
                   const hasUnread = (conv.unreadCount ?? 0) > 0;
                   const name = convPeer?.displayName || 'Người dùng';
-                  const badge = (conv as any)?.instructor?.roleBadge;
-                  const isOnline = (conv as any)?.instructor?.isOnline !== false;
-                  const isGroupIcon = (conv as any)?.instructor?.isGroupIcon;
-                  const isTaIcon = (conv as any)?.instructor?.isTeachingAssistantIcon;
-                  const initials = (conv as any)?.instructor?.initials;
+                  const badge = (convPeer as any)?.roleBadge;
+                  const isOnline = (convPeer as any)?.isOnline !== false;
+                  const isGroupIcon = (convPeer as any)?.isGroupIcon;
+                  const isTaIcon = (convPeer as any)?.isTeachingAssistantIcon;
+                  const initials = (convPeer as any)?.initials;
 
                   return (
                     <div

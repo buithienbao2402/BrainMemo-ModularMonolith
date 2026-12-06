@@ -4,6 +4,7 @@ import { useAuth } from '@/shared/hooks';
 import { cn } from '@/shared/lib/utils';
 import { Button, Skeleton, useToast } from '@/shared/ui';
 import {
+  getConversationPeer,
   useMarkConversationReadMutation,
   useMessagesQuery,
   useOpenConversationMutation,
@@ -58,6 +59,7 @@ export function ChatDrawer({ courseId, courseName, open, onClose }: ChatDrawerPr
 
   if (!open) return null;
 
+  const peer = getConversationPeer(conversation, user?.id);
   const messages = messagesData?.items ?? [];
 
   const handleSend = async (e: React.FormEvent) => {
@@ -84,7 +86,7 @@ export function ChatDrawer({ courseId, courseName, open, onClose }: ChatDrawerPr
             </div>
             <div className="min-w-0">
               <h3 className="truncate text-sm font-bold">
-                {conversation?.instructor?.displayName || 'Giảng viên'}
+                {peer?.displayName || 'Giảng viên'}
               </h3>
               <p className="truncate text-xs text-muted-foreground">
                 {courseName || conversation?.courseName || 'Nhắn tin trực tiếp'}

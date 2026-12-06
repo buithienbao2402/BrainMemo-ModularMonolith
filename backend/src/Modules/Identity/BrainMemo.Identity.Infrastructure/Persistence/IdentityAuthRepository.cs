@@ -95,6 +95,7 @@ internal sealed class IdentityAuthRepository(IdentityDbContext dbContext) : IIde
 
     public Task<User?> FindUserByEmailAsync(string normalizedEmail, CancellationToken ct = default)
         => dbContext.Users
+            .Include(u => u.ExternalIdentities)
             .FirstOrDefaultAsync(u => u.Email == normalizedEmail, ct);
 
     public Task<bool> IsUserAdminAsync(Guid userId, CancellationToken ct = default)
@@ -105,6 +106,14 @@ internal sealed class IdentityAuthRepository(IdentityDbContext dbContext) : IIde
     public async Task<Result> SaveUserAsync(User user, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(user);
+
+        foreach (ExternalIdentity externalIdentity in user.ExternalIdentities)
+        {
+            if (dbContext.Entry(externalIdentity).State == EntityState.Detached)
+            {
+                await dbContext.ExternalIdentities.AddAsync(externalIdentity, ct).ConfigureAwait(false);
+            }
+        }
 
         foreach (RefreshSession session in user.RefreshSessions)
         {

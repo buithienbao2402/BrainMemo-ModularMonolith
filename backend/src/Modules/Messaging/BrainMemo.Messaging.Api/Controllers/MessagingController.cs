@@ -256,7 +256,7 @@ public sealed class MessagingController(ISender sender, IMessagingRepository rep
             ErrorCodes.Unauthenticated => StatusCodes.Status401Unauthorized,
             ErrorCodes.Forbidden => StatusCodes.Status403Forbidden,
             ErrorCodes.NotFound => StatusCodes.Status404NotFound,
-            ErrorCodes.Conflict or ErrorCodes.VersionConflict => StatusCodes.Status409Conflict,
+            ErrorCodes.VersionConflict => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest,
         };
         return new ObjectResult(error) { StatusCode = statusCode };

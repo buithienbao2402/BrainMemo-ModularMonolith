@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from '@/shared/ui';
 import {
+  getConversationPeer,
   useConversationsQuery,
   useUnreadMessagesCountQuery,
   type ConversationDto,
@@ -153,7 +154,7 @@ export function MessagesDropdown({ className }: MessagesDropdownProps) {
             </div>
           ) : (
             conversations.slice(0, 5).map((conv) => {
-              const peer = conv.instructor ?? conv.student;
+              const peer = getConversationPeer(conv, user?.id);
               const hasUnread = (conv.unreadCount ?? 0) > 0;
               const peerName = peer?.displayName || 'Người dùng';
               const firstLetter = peerName.charAt(0).toUpperCase();

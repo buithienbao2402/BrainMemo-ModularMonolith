@@ -243,8 +243,7 @@ public sealed class MessagingCommandHandler(
             return Result.Failure(Error.Forbidden("Bạn không có quyền xóa cuộc trò chuyện này."));
         }
 
-        await repository.DeleteConversationAsync(conversation, ct).ConfigureAwait(false);
-        await repository.SaveChangesAsync(ct).ConfigureAwait(false);
+        await repository.DeleteConversationForUserAsync(conversation.Id, request.RequesterUserId, clock.UtcNow, ct).ConfigureAwait(false);
         return Result.Success();
     }
 

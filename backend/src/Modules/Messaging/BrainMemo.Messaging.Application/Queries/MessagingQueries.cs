@@ -157,7 +157,7 @@ public sealed class MessagingQueryHandler(
         int pageSize = Math.Clamp(request.PageSize <= 0 ? 30 : request.PageSize, 1, 50);
 
         PagedResult<Message> paged = await repository
-            .ListMessagesAsync(request.ConversationId, page, pageSize, ct)
+            .ListMessagesAsync(request.ConversationId, request.ViewerUserId, page, pageSize, ct)
             .ConfigureAwait(false);
 
         List<MessageDto> dtos = paged.Items
