@@ -397,11 +397,11 @@ pipeline {
                   GOOGLE_CLIENT_ID=""
                   for f in "${SECRETS_DIR}/.env.staging" "${SECRETS_DIR}/.env.production"; do
                     if [ -f "$f" ] && [ -z "${GOOGLE_CLIENT_ID}" ]; then
-                      GOOGLE_CLIENT_ID="$(grep -E '^VITE_GOOGLE_CLIENT_ID=' "$f" | head -n1 | cut -d= -f2- | tr -d '\r"'\'' ' || true)"
+                      GOOGLE_CLIENT_ID="$(grep -E '^VITE_GOOGLE_CLIENT_ID=' "$f" | head -n1 | cut -d= -f2- | tr -d '"' | xargs || true)"
                     fi
                   done
                   if [ -z "${GOOGLE_CLIENT_ID}" ] && [ -f "${SECRETS_DIR}/appsettings.Staging.json" ]; then
-                    GOOGLE_CLIENT_ID="$(grep -oE '"ClientId"[[:space:]]*:[[:space:]]*"[^"]+"' "${SECRETS_DIR}/appsettings.Staging.json" | head -n1 | sed -E 's/.*"ClientId"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/' || true)"
+                    GOOGLE_CLIENT_ID="$(grep -oE '"ClientId"[[:space:]]*:[[:space:]]*"[^"]+"' "${SECRETS_DIR}/appsettings.Staging.json" | head -n1 | cut -d'"' -f4 || true)"
                   fi
 
                   docker build -f backend/Dockerfile -t "brainmemo-webapi:${IMAGE_TAG}" backend
