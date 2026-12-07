@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Button } from '@/shared/ui';
+import { renderMarkdownToHtml } from '@/shared/utils/markdown';
 import { normalizeBlockType, type BlockDto } from '../api/contentApi';
 import { RichTextDocumentRenderer } from './RichTextDocumentRenderer';
 
@@ -123,10 +124,12 @@ export function ChapterPreviewModal({
 
                 {/* 2. Markdown Block */}
                 {type === 'MARKDOWN' && (
-                  <div className="prose dark:prose-invert max-w-none font-sans text-sm sm:text-base text-foreground">
-                    <pre className="p-4 bg-muted/60 rounded-xl font-mono text-xs overflow-x-auto whitespace-pre-wrap">
-                      {block.body || 'Nội dung Markdown trống'}
-                    </pre>
+                  <div className="prose dark:prose-invert max-w-none text-sm sm:text-base text-foreground">
+                    {block.body ? (
+                      <div dangerouslySetInnerHTML={{ __html: renderMarkdownToHtml(block.body) }} />
+                    ) : (
+                      <p className="text-muted-foreground italic">Nội dung Markdown trống</p>
+                    )}
                   </div>
                 )}
 
