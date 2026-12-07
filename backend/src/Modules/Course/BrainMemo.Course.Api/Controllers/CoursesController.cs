@@ -186,7 +186,7 @@ public sealed class CoursesController(ISender sender) : ControllerBase
             course = courseResult.Value,
             stats = new
             {
-                activeLearners = stats?.ActiveLearners ?? 0,
+                activeLearners = stats?.ActiveLearners ?? courseResult.Value.LearnerCount,
                 activeLearnersChangeWeekly = 0,
                 completedLearners = stats?.CompletedLearners ?? 0,
                 completionRatePercent = stats?.CompletionRate ?? 0,
@@ -211,7 +211,7 @@ public sealed class CoursesController(ISender sender) : ControllerBase
                     rank = 0,
                     totalCourses = 0,
                     percentileTop = 0,
-                    classSize = stats?.ActiveLearners ?? 0
+                    classSize = stats?.ActiveLearners ?? courseResult.Value.LearnerCount
                 },
                 byRecommendations = new
                 {

@@ -87,6 +87,8 @@ public sealed class GetCourseQueryHandler(
             CanLearn: access.CanLearn,
             HasNominated: hasNominated);
 
+        int learnerCount = await courseRepository.GetLearnerCountAsync(course.Id, cancellationToken).ConfigureAwait(false);
+
         CourseDto dto = new(
             Id: course.Id,
             Owner: ownerRef,
@@ -106,7 +108,8 @@ public sealed class GetCourseQueryHandler(
             PublishStatus: course.PublishStatus.ToApiString(),
             SubmittedForReviewAt: course.SubmittedForReviewAt,
             PublishedAt: course.PublishedAt,
-            RejectionReason: course.RejectionReason);
+            RejectionReason: course.RejectionReason,
+            LearnerCount: learnerCount);
 
         return Result.Success(dto);
     }

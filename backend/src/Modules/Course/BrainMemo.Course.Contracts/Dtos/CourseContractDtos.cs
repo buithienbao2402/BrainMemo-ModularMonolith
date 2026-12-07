@@ -94,7 +94,8 @@ public sealed record CourseDto(
     string PublishStatus = "DRAFT",
     DateTimeOffset? SubmittedForReviewAt = null,
     DateTimeOffset? PublishedAt = null,
-    string? RejectionReason = null);
+    string? RejectionReason = null,
+    int LearnerCount = 0);
 
 public sealed record CourseReviewQueueItemDto(
     Guid CourseId,

@@ -22,7 +22,7 @@ export type MyCoursesRelation = 'OWNED' | 'ENROLLED_ACTIVE';
 /**
  * Fetch a single course by ID (FR-CRS-02).
  */
-export function useCourseQuery(courseId: string) {
+export function useCourseQuery(courseId: string, options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: queryKeys.courses.detail(courseId),
     queryFn: async (): Promise<CourseDto> => {
@@ -34,7 +34,7 @@ export function useCourseQuery(courseId: string) {
         })
       );
     },
-    enabled: Boolean(courseId),
+    enabled: Boolean(courseId) && (options?.enabled ?? true),
   });
 }
 
@@ -366,7 +366,8 @@ export interface CourseOverviewData {
  */
 export function useCourseOverviewQuery(
   courseId: string,
-  timeRange: 'THIS_WEEK' | 'THIS_MONTH' | 'ALL_TIME' = 'ALL_TIME'
+  timeRange: 'THIS_WEEK' | 'THIS_MONTH' | 'ALL_TIME' = 'ALL_TIME',
+  options?: { enabled?: boolean }
 ) {
   return useQuery({
     queryKey: queryKeys.courses.overview(courseId, timeRange),
@@ -575,7 +576,7 @@ export function useCourseOverviewQuery(
         };
       }
     },
-    enabled: Boolean(courseId),
+    enabled: Boolean(courseId) && (options?.enabled ?? true),
   });
 }
 
