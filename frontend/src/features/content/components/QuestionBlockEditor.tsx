@@ -407,12 +407,18 @@ export function QuestionBlockEditor({
         }
         return savedId || null;
       } catch (err) {
-        if (!silent) {
-          pushToast({
-            title: 'Không thể lưu câu hỏi',
-            description: err instanceof Error ? err.message : 'Vui lòng kiểm tra lại dữ liệu câu hỏi.',
-            tone: 'error',
-          });
+        const errObj = err as { detail?: string; title?: string; message?: string };
+        pushToast({
+          title: 'Không thể lưu câu hỏi',
+          description:
+            errObj?.detail ||
+            errObj?.message ||
+            errObj?.title ||
+            'Vui lòng kiểm tra lại dữ liệu câu hỏi.',
+          tone: 'error',
+        });
+        if (silent) {
+          throw err;
         }
         return null;
       }
