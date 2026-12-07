@@ -369,6 +369,23 @@ public class ContentRepository(ContentDbContext dbContext) : IContentRepository
         }
     }
 
+    public async Task DeleteQuestionAsync(Question question, CancellationToken ct = default)
+    {
+        var existingOpts = await dbContext.QuestionOptions.Where(o => o.QuestionId == question.Id).ToListAsync(ct);
+        if (existingOpts.Count > 0)
+        {
+            dbContext.QuestionOptions.RemoveRange(existingOpts);
+        }
+
+        var existingTags = await dbContext.QuestionTags.Where(t => t.QuestionId == question.Id).ToListAsync(ct);
+        if (existingTags.Count > 0)
+        {
+            dbContext.QuestionTags.RemoveRange(existingTags);
+        }
+
+        dbContext.Questions.Remove(question);
+    }
+
     public async Task<IReadOnlyList<(Guid BlockId, string Title)>> GetQuestionUsageQuizzesAsync(Guid questionId, CancellationToken ct = default)
     {
         var quizBlockIds = await dbContext.QuizQuestions

@@ -30,10 +30,18 @@ public sealed class ListEnrollmentsQueryHandler(
         }
 
         EnrollmentStatus? filterStatus = null;
-        if (!string.IsNullOrWhiteSpace(request.Status)
-            && Enum.TryParse(request.Status.Trim(), true, out EnrollmentStatus parsedStatus))
+        if (!string.IsNullOrWhiteSpace(request.Status))
         {
-            filterStatus = parsedStatus;
+            string normalized = request.Status.Trim().ToUpperInvariant().Replace("_", string.Empty, StringComparison.Ordinal);
+            filterStatus = normalized switch
+            {
+                "PENDINGAPPROVAL" => EnrollmentStatus.PendingApproval,
+                "INVITED" => EnrollmentStatus.Invited,
+                "ACTIVE" => EnrollmentStatus.Active,
+                "LEFT" => EnrollmentStatus.Left,
+                "REMOVED" => EnrollmentStatus.Removed,
+                _ => null
+            };
         }
 
         int page = Math.Max(1, request.Page);

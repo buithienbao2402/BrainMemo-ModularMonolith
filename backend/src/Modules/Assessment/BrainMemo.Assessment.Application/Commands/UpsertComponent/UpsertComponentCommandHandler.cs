@@ -35,16 +35,7 @@ public sealed class UpsertComponentCommandHandler(
         var comp = await repository.GetComponentByCourseAndBlockIdAsync(request.CourseId, request.BlockId, cancellationToken).ConfigureAwait(false);
         if (comp == null)
         {
-            comp = new AssessmentComponent(
-                Guid.NewGuid(),
-                request.CourseId,
-                sourceKind,
-                request.BlockId,
-                block.Title,
-                maxScore,
-                request.CourseWeight);
-
-            await repository.GetOrCreateDefaultComponentAsync(
+            comp = await repository.GetOrCreateDefaultComponentAsync(
                 request.CourseId,
                 sourceKind,
                 request.BlockId,

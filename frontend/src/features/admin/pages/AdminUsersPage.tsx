@@ -138,7 +138,7 @@ export function AdminUsersPage() {
   const [roleFilter, setRoleFilter] = React.useState<'ALL' | 'USER' | 'ADMIN'>('ALL');
   const [statusFilter, setStatusFilter] = React.useState<string>('ALL');
   const [selectedIds, setSelectedIds] = React.useState<string[]>(['usr-1']);
-  const [menuOpenUserId, setMenuOpenUserId] = React.useState<string | null>('usr-2'); // Show sample menu on TS Tuấn initially as in mockup
+  const [menuOpenUserId, setMenuOpenUserId] = React.useState<string | null>(null);
 
   // Modal / Action states
   const [grantTargetUser, setGrantTargetUser] = React.useState<string | null>('TS. Trần Quốc Tuấn (tuan.tq@brainmemo.edu.vn)');

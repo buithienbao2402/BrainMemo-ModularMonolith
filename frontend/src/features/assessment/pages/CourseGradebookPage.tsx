@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
   Home,
@@ -11,26 +11,45 @@ import {
   ChevronLeft,
   ChevronRight as ChevronRightIcon,
   ChevronDown,
+  Edit3,
+  Check,
+  X,
 } from 'lucide-react';
-import { Button } from '@/shared/ui';
+import { Button, useToast } from '@/shared/ui';
 import {
   useCourseGradebook,
+  useAssessmentConfig,
+  useSetManualComponentScore,
 } from '../api/assessmentApi';
+import { parseBloomScaleConfig } from '../components/bloomScales';
 import { useCourseQuery } from '@/features/course/api/courseApi';
 import { CourseManageSubNav } from '@/features/course/components/CourseManageSubNav';
 
 export function CourseGradebookPage() {
   const { courseId = '' } = useParams<{ courseId: string }>();
+  const { pushToast } = useToast();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRankFilter, setSelectedRankFilter] = useState('ALL');
   const [selectedCloFilter, setSelectedCloFilter] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
+  const [editingScoreCell, setEditingScoreCell] = useState<{
+    userId: string;
+    blockId: string;
+    maxScore: number;
+    value: string;
+  } | null>(null);
   const pageSize = 50;
 
   const { data: course } = useCourseQuery(courseId);
   const { data: gradebookList = [] } = useCourseGradebook(courseId);
+  const { data: config } = useAssessmentConfig(courseId);
+  const setManualScoreMutation = useSetManualComponentScore(courseId);
 
   const courseTitle = course?.name || 'Khóa học';
+  const rankScheme = useMemo(() => {
+    const parsed = parseBloomScaleConfig(config?.bloomScale);
+    return parsed.rankScheme ?? 'MOET';
+  }, [config?.bloomScale]);
 
   const componentColumns = gradebookList[0]?.components ?? [];
 
@@ -54,6 +73,52 @@ export function CourseGradebookPage() {
       rawComponents: gb.components,
     };
   });
+
+  const availableRanks = useMemo(() => {
+    const set = new Set<string>();
+    allStudents.forEach((s) => {
+      if (s.rank && s.rank !== '-') set.add(s.rank);
+    });
+    if (config?.gradeScale) {
+      config.gradeScale.forEach((g) => {
+        if (g.label) set.add(g.label);
+      });
+    }
+    return Array.from(set);
+  }, [allStudents, config?.gradeScale]);
+
+  const handleSaveManualScore = async () => {
+    if (!editingScoreCell) return;
+    const numeric = Number(editingScoreCell.value);
+    if (!Number.isFinite(numeric) || numeric < 0 || numeric > editingScoreCell.maxScore) {
+      pushToast({
+        title: 'Điểm không hợp lệ',
+        description: `Điểm phải nằm trong khoảng 0 đến ${editingScoreCell.maxScore}.`,
+        tone: 'error',
+      });
+      return;
+    }
+
+    try {
+      await setManualScoreMutation.mutateAsync({
+        blockId: editingScoreCell.blockId,
+        userId: editingScoreCell.userId,
+        payload: { score: numeric },
+      });
+      setEditingScoreCell(null);
+      pushToast({
+        title: 'Đã lưu điểm thủ công',
+        description: 'Điểm thành phần và xếp loại đã được cập nhật.',
+        tone: 'success',
+      });
+    } catch (err: any) {
+      pushToast({
+        title: 'Không thể lưu điểm',
+        description: err?.detail || err?.message || 'Vui lòng thử lại sau.',
+        tone: 'error',
+      });
+    }
+  };
 
   const filteredStudents = allStudents.filter((std) => {
     if (searchQuery.trim()) {
@@ -238,11 +303,14 @@ export function CourseGradebookPage() {
               className="w-full h-9 px-3 pr-8 rounded-xl bg-card border border-border text-xs appearance-none focus:outline-hidden focus:ring-1 focus:ring-[#ff7a1a] cursor-pointer"
             >
               <option value="ALL">Tất cả xếp loại</option>
-              <option value="Xuất sắc">Xuất sắc</option>
-              <option value="Giỏi">Giỏi</option>
-              <option value="Khá">Khá</option>
-              <option value="Trung bình">Trung bình</option>
-              <option value="Trượt môn">Trượt môn</option>
+              {(availableRanks.length > 0
+                ? availableRanks
+                : ['Xuất sắc', 'Giỏi', 'Khá', 'Trung bình', 'Yếu / Trượt môn']
+              ).map((rankLabel) => (
+                <option key={rankLabel} value={rankLabel}>
+                  {rankLabel}
+                </option>
+              ))}
             </select>
             <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
           </div>
@@ -282,7 +350,10 @@ export function CourseGradebookPage() {
                   TỔNG KẾT <span className="block text-[10px] text-[#ff7a1a] font-normal">(100%)</span>
                 </th>
                 <th className="py-3.5 px-4 font-semibold text-right w-28">
-                  XẾP LOẠI <span className="block text-[10px] text-muted-foreground font-normal">(MOET)</span>
+                  XẾP LOẠI{' '}
+                  <span className="block text-[10px] text-muted-foreground font-normal">
+                    ({rankScheme === 'CUSTOM' ? 'Tùy biến' : rankScheme})
+                  </span>
                 </th>
               </tr>
             </thead>
@@ -316,15 +387,83 @@ export function CourseGradebookPage() {
                     </div>
                   </td>
 
-                  {/* Cột điểm thành phần */}
-                  {componentColumns.map((col, idx) => (
-                    <td
-                      key={col.blockId}
-                      className="py-3.5 px-3 text-center font-mono text-xs text-foreground"
-                    >
-                      {std.componentScores[idx] != null ? std.componentScores[idx]!.toFixed(1) : '--'}
-                    </td>
-                  ))}
+                  {/* Cột điểm thành phần (cho phép điền điểm thủ công) */}
+                  {componentColumns.map((col, idx) => {
+                    const isEditing =
+                      editingScoreCell?.userId === std.id &&
+                      editingScoreCell?.blockId === col.blockId;
+                    const currentVal = std.componentScores[idx];
+
+                    return (
+                      <td
+                        key={col.blockId}
+                        className="py-3.5 px-3 text-center font-mono text-xs text-foreground"
+                      >
+                        {isEditing ? (
+                          <div className="inline-flex items-center justify-center gap-1">
+                            <input
+                              type="number"
+                              min={0}
+                              max={col.maxScore}
+                              step="0.1"
+                              autoFocus
+                              aria-label={`Điểm ${col.title} cho ${std.displayName}`}
+                              value={editingScoreCell.value}
+                              onChange={(e) =>
+                                setEditingScoreCell((prev) =>
+                                  prev ? { ...prev, value: e.target.value } : null
+                                )
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  void handleSaveManualScore();
+                                } else if (e.key === 'Escape') {
+                                  setEditingScoreCell(null);
+                                }
+                              }}
+                              className="w-16 h-7 text-center text-xs font-bold rounded border border-[#ff7a1a] bg-background focus:outline-none ring-1 ring-[#ff7a1a]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => void handleSaveManualScore()}
+                              disabled={setManualScoreMutation.isPending}
+                              title="Lưu điểm"
+                              aria-label="Lưu điểm"
+                              className="p-1 rounded text-emerald-500 hover:bg-emerald-500/10"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingScoreCell(null)}
+                              title="Hủy"
+                              aria-label="Hủy"
+                              className="p-1 rounded text-muted-foreground hover:bg-muted"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingScoreCell({
+                                userId: std.id,
+                                blockId: col.blockId,
+                                maxScore: col.maxScore,
+                                value: currentVal != null ? String(currentVal) : '0',
+                              })
+                            }
+                            title={`Nhấp để điền điểm thủ công (tối đa ${col.maxScore})`}
+                            className="group/cell inline-flex items-center gap-1 px-2 py-1 rounded hover:bg-muted/60 transition-colors"
+                          >
+                            <span>{currentVal != null ? currentVal.toFixed(1) : '--'}</span>
+                            <Edit3 className="h-3 w-3 text-muted-foreground opacity-0 group-hover/cell:opacity-100 transition-opacity" />
+                          </button>
+                        )}
+                      </td>
+                    );
+                  })}
 
                   {/* Tổng kết */}
                   <td className="py-3.5 px-4 text-center font-mono text-sm font-extrabold text-[#ff7a1a] bg-muted/20">

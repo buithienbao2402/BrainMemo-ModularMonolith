@@ -29,18 +29,19 @@ export function VideoPlayerCard({
   videoUrl,
   title = 'Video minh họa',
   caption,
-  duration = 615, // 10:15 as in mockup
+  duration = 0,
   className,
 }: VideoPlayerCardProps) {
   const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(204); // 03:24 as in mockup
+  const [currentTime, setCurrentTime] = useState(0);
+  const [mediaDuration, setMediaDuration] = useState(duration);
   const [isMuted, setIsMuted] = useState(false);
   const [showControls, setShowControls] = useState(true);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  const totalDuration = duration > 0 ? duration : 615;
-  const progressPercent = Math.min(100, Math.max(0, (currentTime / totalDuration) * 100));
+  const totalDuration = mediaDuration > 0 ? mediaDuration : duration > 0 ? duration : 0;
+  const progressPercent = totalDuration > 0 ? Math.min(100, Math.max(0, (currentTime / totalDuration) * 100)) : 0;
 
   useEffect(() => {
     let interval: any;
@@ -102,6 +103,12 @@ export function VideoPlayerCard({
             ref={videoRef}
             src={videoUrl}
             muted={isMuted}
+            onLoadedMetadata={(e) => {
+              const dur = (e.target as HTMLVideoElement).duration;
+              if (Number.isFinite(dur) && dur > 0) {
+                setMediaDuration(dur);
+              }
+            }}
             onTimeUpdate={(e) => {
               const cur = (e.target as HTMLVideoElement).currentTime;
               setCurrentTime(cur);

@@ -19,19 +19,30 @@ public sealed class ListAssessableBlocksQueryHandler(
         var components = await repository.GetComponentsByCourseIdAsync(request.CourseId, cancellationToken).ConfigureAwait(false);
         var compDict = components.ToDictionary(c => c.SourceBlockId);
 
+        var outcomeWeights = await repository.GetOutcomeWeightsByCourseIdAsync(request.CourseId, cancellationToken).ConfigureAwait(false);
+        var weightsByComponent = outcomeWeights
+            .GroupBy(w => w.ComponentId)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlyList<ComponentCloWeightDto>)g
+                    .Select(w => new ComponentCloWeightDto(w.CloId, w.Weight))
+                    .ToList());
+
         var result = new List<ComponentDto>();
 
         foreach (var b in blocks)
         {
             if (compDict.TryGetValue(b.BlockId, out var comp))
             {
+                weightsByComponent.TryGetValue(comp.Id, out var cloWeights);
                 result.Add(new ComponentDto(
                     BlockId: b.BlockId,
                     SourceKind: comp.SourceKind,
                     Title: comp.Title,
                     MaxScore: comp.MaxScore,
                     CourseWeight: comp.CourseWeight,
-                    IsComponent: true));
+                    IsComponent: true,
+                    CloWeights: cloWeights ?? Array.Empty<ComponentCloWeightDto>()));
             }
             else
             {
@@ -41,7 +52,8 @@ public sealed class ListAssessableBlocksQueryHandler(
                     Title: b.Title,
                     MaxScore: b.MaxScore ?? 10m,
                     CourseWeight: null,
-                    IsComponent: false));
+                    IsComponent: false,
+                    CloWeights: Array.Empty<ComponentCloWeightDto>()));
             }
         }
 

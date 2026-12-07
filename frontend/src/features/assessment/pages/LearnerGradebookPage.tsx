@@ -15,8 +15,10 @@ interface CloAchievementItem {
   description?: string;
   bloomLevelCode?: string;
   achieved?: boolean;
+  pct?: number;
   percent?: number;
   score?: number;
+  level?: string;
 }
 
 export function LearnerGradebookPage() {
@@ -242,7 +244,7 @@ export function LearnerGradebookPage() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {cloAchievements.map((clo, idx) => {
-              const pct = Math.round(clo.percent ?? clo.score ?? 0);
+              const pct = Math.round(clo.pct ?? clo.percent ?? clo.score ?? 0);
               return (
                 <div
                   key={clo.cloId || clo.code || idx}

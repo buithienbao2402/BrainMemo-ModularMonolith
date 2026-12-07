@@ -499,9 +499,10 @@ export type QuestionType =
   | 'TRUE_FALSE'
   | 'FILL_BLANK'
   | 'MATCHING'
+  | 'SHORT_ESSAY'
   | 'ESSAY';
 
-export type QuestionStatus = 'DRAFT' | 'READY';
+export type QuestionStatus = 'DRAFT' | 'READY' | 'ARCHIVED';
 
 export interface QuestionOptionItem {
   id?: string;
@@ -658,6 +659,47 @@ export function useUpdateQuestionStatusMutation(courseId: string, questionId: st
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.content.questions(courseId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.content.questionDetail(courseId, questionId) });
+    },
+  });
+}
+
+export function useSetQuestionStatusByIdMutation(courseId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({
+      questionId,
+      status,
+    }: {
+      questionId: string;
+      status: QuestionStatus;
+    }): Promise<void> => {
+      return unwrapApi(
+        (apiClient as any).PUT('/courses/{courseId}/questions/{questionId}/status', {
+          params: { path: { courseId, questionId } },
+          body: { status },
+        })
+      );
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.content.questions(courseId) });
+    },
+  });
+}
+
+export function useDeleteQuestionMutation(courseId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (questionId: string): Promise<void> => {
+      return unwrapApi(
+        (apiClient as any).DELETE('/courses/{courseId}/questions/{questionId}', {
+          params: { path: { courseId, questionId } },
+        })
+      );
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.content.questions(courseId) });
     },
   });
 }

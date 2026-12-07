@@ -18,14 +18,15 @@ function formatTime(seconds: number): string {
 }
 
 export function AudioPlayerCard({
-  title = 'Audio Recap: Khi nào nên sử dụng Closure thay vì Class?',
+  title = 'Audio bài học',
   audioUrl,
-  duration = 500, // 8:20 default
+  duration = 0,
   caption,
   className,
 }: AudioPlayerCardProps) {
   const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(255); // 04:15 default as in mockup
+  const [currentTime, setCurrentTime] = useState(0);
+  const [mediaDuration, setMediaDuration] = useState(duration);
   const [isMuted, setIsMuted] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -40,12 +41,12 @@ export function AudioPlayerCard({
     return Array.from({ length: barsCount }, (_, i) => heights[i % heights.length] ?? 14);
   }, []);
 
-  const totalDuration = duration > 0 ? duration : 500;
-  const progressRatio = Math.min(1, Math.max(0, currentTime / totalDuration));
+  const totalDuration = mediaDuration > 0 ? mediaDuration : duration > 0 ? duration : 0;
+  const progressRatio = totalDuration > 0 ? Math.min(1, Math.max(0, currentTime / totalDuration)) : 0;
 
   useEffect(() => {
-    let interval: any;
-    if (isPlaying) {
+    let interval: ReturnType<typeof setInterval> | undefined;
+    if (isPlaying && !audioUrl && totalDuration > 0) {
       interval = setInterval(() => {
         setCurrentTime((prev) => {
           if (prev >= totalDuration) {
@@ -56,8 +57,10 @@ export function AudioPlayerCard({
         });
       }, 1000);
     }
-    return () => clearInterval(interval);
-  }, [isPlaying, totalDuration]);
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [isPlaying, audioUrl, totalDuration]);
 
   const togglePlay = () => {
     if (audioRef.current && audioUrl) {
@@ -91,6 +94,12 @@ export function AudioPlayerCard({
           ref={audioRef}
           src={audioUrl}
           muted={isMuted}
+          onLoadedMetadata={(e) => {
+            const dur = (e.target as HTMLAudioElement).duration;
+            if (Number.isFinite(dur) && dur > 0) {
+              setMediaDuration(dur);
+            }
+          }}
           onTimeUpdate={(e) => {
             const cur = (e.target as HTMLAudioElement).currentTime;
             setCurrentTime(cur);

@@ -23,7 +23,7 @@ export function OutcomesSubNav({ courseId, activeTab, matrixCount }: OutcomesSub
       label: 'Ma trận bài đánh giá',
       icon: LayoutGrid,
       to: `/courses/${courseId}/manage/outcomes/mapping`,
-      badge: matrixCount !== undefined ? String(matrixCount) : '6',
+      badge: matrixCount !== undefined ? String(matrixCount) : undefined,
     },
     {
       id: 'rules' as OutcomeTab,

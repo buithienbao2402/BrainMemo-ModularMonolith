@@ -54,10 +54,13 @@ export function GradingQueuePage() {
     },
     assignmentTitle: item.blockTitle,
     submittedTime: item.submittedAt
-      ? new Date(item.submittedAt).toLocaleTimeString('vi-VN', {
+      ? new Date(item.submittedAt).toLocaleString('vi-VN', {
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
           hour: '2-digit',
           minute: '2-digit',
-        }) + ' hôm nay'
+        })
       : 'Vừa xong',
     isLate: false,
     lateLabel: 'Đúng hạn',

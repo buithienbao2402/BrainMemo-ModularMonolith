@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, Button, Input } from '@/shared/ui';
 import { BloomBadge } from './BloomBadge';
+import { BLOOM_6_LEVELS, type ScaleLevelItem } from './bloomScales';
 
 export interface CloFormData {
   id?: string;
@@ -17,21 +18,23 @@ interface CloFormModalProps {
   onSave: (data: CloFormData) => Promise<void>;
   initialData?: CloFormData | null;
   defaultCode?: string;
+  scaleLevels?: ScaleLevelItem[];
 }
 
-const BLOOM_OPTIONS = [
-  { code: 'REMEMBER', level: 'C1', label: 'C1 - Nhớ (Remember)' },
-  { code: 'UNDERSTAND', level: 'C2', label: 'C2 - Hiểu (Understand)' },
-  { code: 'APPLY', level: 'C3', label: 'C3 - Vận dụng (Apply)' },
-  { code: 'ANALYZE', level: 'C4', label: 'C4 - Phân tích (Analyze)' },
-  { code: 'EVALUATE', level: 'C5', label: 'C5 - Đánh giá (Evaluate)' },
-  { code: 'CREATE', level: 'C6', label: 'C6 - Sáng tạo (Create)' },
-];
+export function CloFormModal({
+  isOpen,
+  onClose,
+  onSave,
+  initialData,
+  defaultCode,
+  scaleLevels = BLOOM_6_LEVELS,
+}: CloFormModalProps) {
+  const effectiveLevels = scaleLevels.length > 0 ? scaleLevels : BLOOM_6_LEVELS;
+  const fallbackLevelCode = effectiveLevels[0]?.code ?? 'UNDERSTAND';
 
-export function CloFormModal({ isOpen, onClose, onSave, initialData, defaultCode }: CloFormModalProps) {
   const [code, setCode] = useState('');
   const [description, setDescription] = useState('');
-  const [bloomLevelCode, setBloomLevelCode] = useState('UNDERSTAND');
+  const [bloomLevelCode, setBloomLevelCode] = useState(fallbackLevelCode);
   const [weight, setWeight] = useState(20);
   const [assessmentMethod, setAssessmentMethod] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -40,17 +43,17 @@ export function CloFormModal({ isOpen, onClose, onSave, initialData, defaultCode
     if (initialData) {
       setCode(initialData.code);
       setDescription(initialData.description);
-      setBloomLevelCode(initialData.bloomLevelCode || 'UNDERSTAND');
+      setBloomLevelCode(initialData.bloomLevelCode || fallbackLevelCode);
       setWeight(initialData.weight ?? 20);
       setAssessmentMethod(initialData.assessmentMethod || '');
     } else {
       setCode(defaultCode || 'CLO1');
       setDescription('');
-      setBloomLevelCode('UNDERSTAND');
+      setBloomLevelCode(fallbackLevelCode);
       setWeight(20);
       setAssessmentMethod('');
     }
-  }, [initialData, defaultCode, isOpen]);
+  }, [initialData, defaultCode, isOpen, fallbackLevelCode]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,7 +116,7 @@ export function CloFormModal({ isOpen, onClose, onSave, initialData, defaultCode
               Thang nhận thức Bloom <span className="text-destructive">*</span>
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {BLOOM_OPTIONS.map((opt) => {
+              {effectiveLevels.map((opt) => {
                 const isSelected = bloomLevelCode === opt.code;
                 return (
                   <button
@@ -126,7 +129,7 @@ export function CloFormModal({ isOpen, onClose, onSave, initialData, defaultCode
                         : 'border-border/70 hover:border-border text-muted-foreground hover:text-foreground bg-card'
                     }`}
                   >
-                    <BloomBadge levelCode={opt.code} />
+                    <BloomBadge levelCode={opt.code} customLevels={effectiveLevels} />
                   </button>
                 );
               })}

@@ -42,6 +42,7 @@ public interface IContentRepository
     Task<IReadOnlyDictionary<Guid, IReadOnlyList<string>>> GetTagsForQuestionsAsync(IReadOnlyList<Guid> questionIds, CancellationToken ct = default);
     Task AddQuestionWithOptionsAndTagsAsync(Question question, IReadOnlyList<QuestionOption> options, IReadOnlyList<string> tags, CancellationToken ct = default);
     Task UpdateQuestionWithOptionsAndTagsAsync(Question question, IReadOnlyList<QuestionOption> options, IReadOnlyList<string> tags, CancellationToken ct = default);
+    Task DeleteQuestionAsync(Question question, CancellationToken ct = default);
     Task<IReadOnlyList<(Guid BlockId, string Title)>> GetQuestionUsageQuizzesAsync(Guid questionId, CancellationToken ct = default);
     Task<IReadOnlyList<QuizException>> ListQuizExceptionsAsync(Guid quizBlockId, CancellationToken ct = default);
     Task<QuizException?> GetQuizExceptionAsync(Guid quizBlockId, Guid userId, CancellationToken ct = default);

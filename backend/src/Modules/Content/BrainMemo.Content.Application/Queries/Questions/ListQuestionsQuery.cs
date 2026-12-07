@@ -1,5 +1,6 @@
 using BrainMemo.BuildingBlocks.Abstractions.Cqrs;
 using BrainMemo.Content.Application.Abstractions;
+using BrainMemo.Content.Application.Common;
 using BrainMemo.Content.Application.DTOs;
 using BrainMemo.Content.Contracts.Dtos;
 using BrainMemo.Content.Domain.Entities;
@@ -43,7 +44,7 @@ public sealed class ListQuestionsQueryHandler(
         }
 
         QuestionType? qType = null;
-        if (!string.IsNullOrWhiteSpace(request.QuestionType) && Enum.TryParse<QuestionType>(request.QuestionType, true, out var parsedType))
+        if (!string.IsNullOrWhiteSpace(request.QuestionType) && QuestionEnumMapper.TryParseQuestionType(request.QuestionType, out var parsedType))
         {
             qType = parsedType;
         }
@@ -87,7 +88,7 @@ public sealed class ListQuestionsQueryHandler(
 
             return new QuestionResponseDto(
                 q.Id,
-                q.QuestionType.ToString().ToUpperInvariant(),
+                q.QuestionType.ToApiString(),
                 q.AllowMultiple,
                 q.Stem,
                 q.Explanation,

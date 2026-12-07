@@ -44,12 +44,6 @@ const COMMENT_REASONS = [
   { value: 'OTHER', label: 'Khác' },
 ];
 
-const DEFAULT_COURSE_DESC =
-  'Khóa học sử dụng toàn bộ slide và bài tập lập trình độc quyền từ tài liệu nội bộ viện nghiên cứu công nghệ mà chưa có sự đồng ý của tác giả.';
-
-const DEFAULT_COMMENT_DESC =
-  'Tài khoản này liên tục đăng tải liên kết nhóm lừa đảo tài chính và dùng lời lẽ mạt sát giảng viên.';
-
 export function ReportModal(props: ReportModalProps) {
   return (
     <Dialog open={props.isOpen} onOpenChange={(open) => !open && props.onClose()}>
@@ -73,9 +67,7 @@ function ReportModalContent({
   const [reason, setReason] = useState<string>(
     isCourse ? 'COPYRIGHT_VIOLATION' : 'HARASSMENT'
   );
-  const [description, setDescription] = useState<string>(
-    isCourse ? DEFAULT_COURSE_DESC : DEFAULT_COMMENT_DESC
-  );
+  const [description, setDescription] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const { mutateAsync: createReport, isPending } = useCreateReport();

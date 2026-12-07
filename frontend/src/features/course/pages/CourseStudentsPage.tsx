@@ -71,6 +71,8 @@ export function CourseStudentsPage() {
       ? 'PENDING_APPROVAL'
       : activeTab === 'INVITED'
       ? 'INVITED'
+      : activeTab === 'LEFT'
+      ? 'LEFT'
       : 'REMOVED';
 
   const {
@@ -185,19 +187,47 @@ export function CourseStudentsPage() {
     }
   };
 
-  const handleBulkDelete = () => {
-    pushToast({
-      title: 'Đã xóa các học viên đã chọn',
-      description: `Đã xóa ${selectedIds.length} học viên khỏi khóa học.`,
-      tone: 'default',
-    });
-    setSelectedIds([]);
-    setIsBulkDeleteModalOpen(false);
-    refetch();
+  const handleBulkDelete = async () => {
+    const targetUserIds = items
+      .filter((item) => item.id && selectedIds.includes(item.id))
+      .map((item) => item.user?.id)
+      .filter((uid): uid is string => Boolean(uid));
+
+    if (targetUserIds.length === 0) {
+      setSelectedIds([]);
+      setIsBulkDeleteModalOpen(false);
+      return;
+    }
+
+    try {
+      await Promise.all(targetUserIds.map((uid) => removeLearner(uid)));
+      pushToast({
+        title: 'Đã xóa các học viên đã chọn',
+        description: `Đã xóa ${targetUserIds.length} học viên khỏi khóa học.`,
+        tone: 'default',
+      });
+      setSelectedIds([]);
+      setIsBulkDeleteModalOpen(false);
+      refetch();
+    } catch {
+      pushToast({
+        title: 'Không thể xóa một số học viên',
+        description: 'Đã xảy ra lỗi khi xóa hàng loạt học viên.',
+        tone: 'error',
+      });
+      setIsBulkDeleteModalOpen(false);
+      refetch();
+    }
   };
 
   const items = enrollmentsData?.items || [];
   const filteredItems = items.filter((item) => {
+    if (activeTab === 'COMPLETED') {
+      const progress = (item as any).progressPercent;
+      if (typeof progress !== 'number' || progress < 100) {
+        return false;
+      }
+    }
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase();
     const nameMatch = item.user?.displayName?.toLowerCase().includes(q);
@@ -332,7 +362,7 @@ export function CourseStudentsPage() {
             <span>Đã hoàn thành</span>
             {activeTab === 'COMPLETED' && (
               <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#ff7a1a] text-white">
-                {items.length}
+                {filteredItems.length}
               </span>
             )}
           </button>
