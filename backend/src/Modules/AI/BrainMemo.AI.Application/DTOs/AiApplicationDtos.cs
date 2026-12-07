@@ -7,7 +7,10 @@ public sealed record AiJobDto(
     int? ResultCount,
     string? ErrorMessage,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? CompletedAt);
+    DateTimeOffset? CompletedAt,
+    string? ResultJson = null,
+    string? ModelName = null,
+    int? DurationMs = null);
 
 public sealed record AiQuotaDto(
     int Used,

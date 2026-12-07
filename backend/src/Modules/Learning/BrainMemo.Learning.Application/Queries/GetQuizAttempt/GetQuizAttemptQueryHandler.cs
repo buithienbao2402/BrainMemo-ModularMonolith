@@ -38,14 +38,17 @@ public sealed class GetQuizAttemptQueryHandler : IQueryHandler<GetQuizAttemptQue
         var answers = await _learningRepository.GetQuizAttemptAnswersAsync(attempt.Id, cancellationToken);
 
         bool maskAnswers = true;
+        bool allowReview = true;
         if (attempt.Status != "IN_PROGRESS")
         {
             var quizDefRes = _contentContract.GetPublishedQuizDefinition(attempt.QuizBlockId);
             string resultDisplay = quizDefRes.IsSuccess ? quizDefRes.Value.ResultDisplay : "AFTER_SUBMIT";
+            allowReview = quizDefRes.IsSuccess ? quizDefRes.Value.AllowReview : true;
 
-            if (resultDisplay.Equals("AFTER_SUBMIT", StringComparison.OrdinalIgnoreCase) ||
-                resultDisplay.Equals("AFTER_GRADING", StringComparison.OrdinalIgnoreCase) ||
-                resultDisplay.Equals("AFTER_EACH_ANSWER", StringComparison.OrdinalIgnoreCase))
+            if (allowReview &&
+                (resultDisplay.Equals("AFTER_SUBMIT", StringComparison.OrdinalIgnoreCase) ||
+                 resultDisplay.Equals("AFTER_GRADING", StringComparison.OrdinalIgnoreCase) ||
+                 resultDisplay.Equals("AFTER_EACH_ANSWER", StringComparison.OrdinalIgnoreCase)))
             {
                 maskAnswers = false;
             }

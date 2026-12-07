@@ -88,6 +88,8 @@ public sealed class UpdateQuestionCommandHandler(
             }
         }
 
+        string? settingsJson = QuestionEnumMapper.SerializeSettings(request.Request.Settings);
+
         question.Update(
             qType,
             request.Request.Stem ?? string.Empty,
@@ -95,7 +97,8 @@ public sealed class UpdateQuestionCommandHandler(
             request.Request.ReferenceAnswer,
             request.Request.DifficultyCode,
             request.Request.DefaultPoints,
-            allowMultiple);
+            allowMultiple,
+            settingsJson);
 
         var tags = request.Request.Tags ?? Array.Empty<string>();
 
@@ -125,7 +128,8 @@ public sealed class UpdateQuestionCommandHandler(
             question.CreatedAt,
             question.UpdatedAt,
             tags,
-            optionDtos
+            optionDtos,
+            QuestionEnumMapper.DeserializeSettings(question.SettingsJson)
         );
 
         return Result.Success(dto);

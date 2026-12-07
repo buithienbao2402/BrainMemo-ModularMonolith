@@ -1,9 +1,32 @@
+using System.Text.Json;
+using BrainMemo.Content.Application.DTOs;
 using BrainMemo.Content.Domain.Enums;
 
 namespace BrainMemo.Content.Application.Common;
 
 internal static class QuestionEnumMapper
 {
+    private static readonly JsonSerializerOptions SettingsJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+    };
+
+    public static string? SerializeSettings(QuestionSettingsDto? settings) =>
+        settings is null ? null : JsonSerializer.Serialize(settings, SettingsJsonOptions);
+
+    public static QuestionSettingsDto? DeserializeSettings(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<QuestionSettingsDto>(json, SettingsJsonOptions);
+        }
+        catch
+        {
+            return null;
+        }
+    }
     public static bool TryParseQuestionType(string? raw, out QuestionType questionType)
     {
         if (string.IsNullOrWhiteSpace(raw))

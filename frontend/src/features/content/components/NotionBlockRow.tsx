@@ -57,6 +57,13 @@ interface NotionBlockRowProps {
   onDrop?: (targetIndex: number, position: 'TOP' | 'BOTTOM') => void;
   onOpenTypeMenu: (coords: { top: number; left: number }, blockId: string) => void;
   onOpenResourcePicker: (blockId: string) => void;
+  onOpenQuizConfig?: (blockId: string) => void;
+  onOpenAiFlashcard?: () => void;
+  onOpenAiQuestion?: () => void;
+  onAddQuestionBelow?: () => void;
+  onRegisterQuestionSaver?: (blockId: string, saver: (() => Promise<string | null>) | null) => void;
+  isBlockSavedInDb?: boolean;
+  onSaveChapterFirst?: () => Promise<boolean>;
   onSelectionChange: (coords: { top: number; left: number } | null, blockId: string) => void;
   onFocusPrevBlock?: () => void;
   onFocusNextBlock?: () => void;
@@ -84,6 +91,13 @@ export function NotionBlockRow({
   onDrop,
   onOpenTypeMenu,
   onOpenResourcePicker,
+  onOpenQuizConfig,
+  onOpenAiFlashcard,
+  onOpenAiQuestion,
+  onAddQuestionBelow,
+  onRegisterQuestionSaver,
+  isBlockSavedInDb,
+  onSaveChapterFirst,
   onSelectionChange,
   onFocusPrevBlock,
   onFocusNextBlock,
@@ -518,31 +532,45 @@ export function NotionBlockRow({
                 flashcards={block.flashcards || []}
                 aiReviewStatus={block.aiReviewStatus}
                 onUpdate={(updates) => onUpdate({ ...block, ...updates })}
+                onOpenAiFlashcard={onOpenAiFlashcard}
               />
             )}
 
             {normalizedType === 'QUESTION' && (
               <QuestionBlockEditor
+                courseId={courseId}
+                blockId={block.id}
                 title={block.title}
                 questionId={block.questionId}
                 onUpdate={(updates) => onUpdate({ ...block, ...updates })}
+                onAddQuestionBelow={onAddQuestionBelow}
+                onOpenAiQuestion={onOpenAiQuestion}
+                onRegisterQuestionSaver={onRegisterQuestionSaver}
               />
             )}
 
             {normalizedType === 'ASSIGNMENT' && (
               <AssignmentBlockEditor
+                courseId={courseId}
+                blockId={block.id}
+                isBlockSavedInDb={isBlockSavedInDb}
                 title={block.title}
                 body={block.body}
                 assignmentConfig={block.assignmentConfig}
                 onUpdate={(updates) => onUpdate({ ...block, ...updates })}
+                onSaveChapterFirst={onSaveChapterFirst}
               />
             )}
 
             {normalizedType === 'QUIZ' && (
               <QuizBlockEditor
+                courseId={courseId}
+                blockId={block.id}
                 title={block.title}
+                body={block.body}
                 quizConfig={block.quizConfig}
                 onUpdate={(updates) => onUpdate({ ...block, ...updates })}
+                onOpenConfig={() => onOpenQuizConfig?.(block.id)}
               />
             )}
           </div>

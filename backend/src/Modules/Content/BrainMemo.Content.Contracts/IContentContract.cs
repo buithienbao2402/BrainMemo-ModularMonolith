@@ -12,6 +12,8 @@ public interface IContentContract
     Result<IReadOnlyList<PublishedBlockRef>> ListPublishedBlocks(Guid? courseId, Guid? chapterId, Guid? afterId, int limit);
     Result<PublishedBlockRef> GetPublishedBlock(Guid blockId);
     Result<IReadOnlyList<AssessableBlockDto>> GetAssessableBlocks(Guid courseId);
+    Result<AssessableBlockDto?> GetAssessableBlockById(Guid courseId, Guid blockId) =>
+        Result.Success<AssessableBlockDto?>(null);
     Result<QuizDefinitionDto> GetPublishedQuizDefinition(Guid quizBlockId);
     Result VerifyQuizPassword(Guid quizBlockId, string password);
     Result<QuizExceptionDto?> GetQuizExceptions(Guid quizBlockId, Guid userId);
@@ -22,6 +24,13 @@ public interface IContentContract
     Result<PracticeResultDto> EvaluatePracticeAnswer(Guid blockId, AnswerPayload answer);
     Result<ResourceAuthDto> AuthorizeResourceDownload(Guid resourceId, Guid? viewerUserId);
     Result ImportAiGeneratedQuestions(Guid courseId, Guid requesterUserId, Guid aiJobId, IReadOnlyList<AiQuestionItem> items);
+    Result<IReadOnlyList<Guid>> ImportAiGeneratedQuestionsWithIds(Guid courseId, Guid requesterUserId, Guid aiJobId, IReadOnlyList<AiQuestionItem> items)
+    {
+        Result res = ImportAiGeneratedQuestions(courseId, requesterUserId, aiJobId, items);
+        return res.IsSuccess
+            ? Result.Success<IReadOnlyList<Guid>>([])
+            : Result.Failure<IReadOnlyList<Guid>>(res.Error);
+    }
     Result ImportAiGeneratedFlashcards(Guid chapterId, Guid requesterUserId, Guid aiJobId, IReadOnlyList<Flashcard> cards);
     Result<string> GetChapterTextForAi(Guid chapterId, Guid requesterUserId);
 }

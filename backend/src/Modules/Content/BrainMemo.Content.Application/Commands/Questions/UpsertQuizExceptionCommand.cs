@@ -45,12 +45,13 @@ public sealed class UpsertQuizExceptionCommandHandler(
             return Result.Failure(new Error("INVALID_ARGUMENT", "Phải cung cấp ít nhất một trường ngoại lệ (extraMinutes, extraAttempts, extendedCloseAt)."));
         }
 
-        // Quiz must be published or exist
+        // Quiz must be published, have saved config, or exist as a block in this course
         var publishedBlock = await contentRepository.GetPublishedBlockByIdAsync(request.QuizBlockId, cancellationToken);
         var quizConfig = await contentRepository.GetQuizConfigAsync(request.QuizBlockId, cancellationToken);
-        if (publishedBlock is null && quizConfig is null)
+        var blockCourseId = await contentRepository.GetCourseIdByBlockIdAsync(request.QuizBlockId, cancellationToken);
+        if (publishedBlock is null && quizConfig is null && blockCourseId != request.CourseId)
         {
-            return Result.Failure(new Error("QUIZ_NOT_FOUND", "Bài kiểm tra không tồn tại hoặc chưa được đăng tải."));
+            return Result.Failure(new Error("QUIZ_NOT_FOUND", "Bài kiểm tra không tồn tại hoặc chưa được lưu."));
         }
 
         var exception = await contentRepository.GetQuizExceptionAsync(request.QuizBlockId, request.UserId, cancellationToken);
@@ -63,7 +64,8 @@ public sealed class UpsertQuizExceptionCommandHandler(
                 request.UserId,
                 request.Request.ExtraMinutes,
                 request.Request.ExtraAttempts,
-                request.Request.ExtendedCloseAt);
+                request.Request.ExtendedCloseAt,
+                request.Request.Reason);
 
             await contentRepository.AddQuizExceptionAsync(exception, cancellationToken);
         }
@@ -72,7 +74,8 @@ public sealed class UpsertQuizExceptionCommandHandler(
             exception.Update(
                 request.Request.ExtraMinutes,
                 request.Request.ExtraAttempts,
-                request.Request.ExtendedCloseAt);
+                request.Request.ExtendedCloseAt,
+                request.Request.Reason);
 
             await contentRepository.UpdateQuizExceptionAsync(exception, cancellationToken);
         }

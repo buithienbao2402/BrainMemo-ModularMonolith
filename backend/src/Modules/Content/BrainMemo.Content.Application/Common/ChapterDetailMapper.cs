@@ -108,7 +108,8 @@ public static class ChapterDetailMapper
                             r.FilterTag,
                             r.FilterDifficultyCode,
                             FormatQuestionType(r.FilterQuestionType))).ToList(),
-                        qp.Select(p => new QuizPrerequisiteDto(p.TargetKind.ToString().ToUpperInvariant(), p.TargetId)).ToList());
+                        qp.Select(p => new QuizPrerequisiteDto(p.TargetKind.ToString().ToUpperInvariant(), p.TargetId)).ToList(),
+                        qc.AllowReview);
                 }
             }
 

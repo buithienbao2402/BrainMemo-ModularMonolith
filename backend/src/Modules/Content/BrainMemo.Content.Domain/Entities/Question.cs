@@ -21,7 +21,8 @@ public class Question : AggregateRoot
         QuestionStatus status = QuestionStatus.Draft,
         QuestionOrigin origin = QuestionOrigin.Manual,
         Guid? aiJobId = null,
-        ushort? aiItemNo = null)
+        ushort? aiItemNo = null,
+        string? settingsJson = null)
         : base(id)
     {
         BankId = bankId;
@@ -36,6 +37,7 @@ public class Question : AggregateRoot
         Origin = origin;
         AiJobId = aiJobId;
         AiItemNo = aiItemNo;
+        SettingsJson = settingsJson;
         CreatedAt = DateTimeOffset.UtcNow;
         UpdatedAt = CreatedAt;
     }
@@ -52,6 +54,7 @@ public class Question : AggregateRoot
     public QuestionOrigin Origin { get; private set; }
     public Guid? AiJobId { get; private set; }
     public ushort? AiItemNo { get; private set; }
+    public string? SettingsJson { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
 
@@ -61,7 +64,8 @@ public class Question : AggregateRoot
         string? referenceAnswer,
         byte? difficultyCode,
         decimal defaultPoints,
-        bool allowMultiple)
+        bool allowMultiple,
+        string? settingsJson = null)
     {
         Stem = stem;
         Explanation = explanation;
@@ -69,6 +73,7 @@ public class Question : AggregateRoot
         DifficultyCode = difficultyCode;
         DefaultPoints = defaultPoints;
         AllowMultiple = allowMultiple;
+        if (settingsJson is not null) SettingsJson = settingsJson;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 
@@ -79,7 +84,8 @@ public class Question : AggregateRoot
         string? referenceAnswer,
         byte? difficultyCode,
         decimal defaultPoints,
-        bool allowMultiple)
+        bool allowMultiple,
+        string? settingsJson = null)
     {
         QuestionType = questionType;
         Stem = stem;
@@ -88,6 +94,7 @@ public class Question : AggregateRoot
         DifficultyCode = difficultyCode;
         DefaultPoints = defaultPoints;
         AllowMultiple = allowMultiple;
+        SettingsJson = settingsJson;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 

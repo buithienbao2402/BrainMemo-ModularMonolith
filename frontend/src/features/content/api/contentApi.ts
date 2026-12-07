@@ -43,7 +43,10 @@ export function normalizeBlockType(raw: string | undefined | null): BlockType {
 }
 export type ChapterVersionDto = components['schemas']['ChapterVersionDto'];
 export type ResourceDto = components['schemas']['ResourceDto'];
-export type QuizConfig = components['schemas']['QuizConfig'];
+export type QuizConfig = components['schemas']['QuizConfig'] & {
+  allowReview?: boolean;
+  clearPassword?: boolean;
+};
 
 export type CreateChapterRequest = {
   title: string;
@@ -513,10 +516,19 @@ export interface QuestionOptionItem {
   isCorrect?: boolean | null;
 }
 
+export interface QuestionSettingsDto {
+  caseSensitiveBlanks?: number[] | null;
+  distractors?: string[] | null;
+  partialCredit?: boolean | null;
+  shuffleRight?: boolean | null;
+  maxLength?: number | null;
+}
+
 export interface QuestionItemDto {
   id: string;
   courseId: string;
   questionType: QuestionType;
+  allowMultiple?: boolean;
   stem: string;
   explanation?: string | null;
   referenceAnswer?: string | null;
@@ -526,6 +538,7 @@ export interface QuestionItemDto {
   origin: string;
   tags?: string[] | null;
   options: QuestionOptionItem[];
+  settings?: QuestionSettingsDto | null;
   usageCount?: number;
   createdAt?: string;
   updatedAt?: string;
@@ -550,6 +563,7 @@ export interface QuestionFilterParams {
 
 export interface UpsertQuestionRequest {
   questionType: QuestionType;
+  allowMultiple?: boolean;
   stem: string;
   explanation?: string | null;
   referenceAnswer?: string | null;
@@ -557,6 +571,7 @@ export interface UpsertQuestionRequest {
   defaultPoints: number;
   tags?: string[] | null;
   options: QuestionOptionItem[];
+  settings?: QuestionSettingsDto | null;
 }
 
 export interface QuestionUsageResponse {
@@ -572,8 +587,9 @@ export interface QuizExceptionDto {
   extraMinutes?: number | null;
   extraAttempts?: number | null;
   extendedCloseAt?: string | null;
-  userEmail?: string;
-  userFullName?: string;
+  reason?: string | null;
+  userEmail?: string | null;
+  userFullName?: string | null;
 }
 
 export function useQuestionsQuery(courseId: string, params?: QuestionFilterParams) {
@@ -771,16 +787,18 @@ export function useUpsertQuizExceptionMutation(courseId: string, blockId: string
       extraMinutes,
       extraAttempts,
       extendedCloseAt,
+      reason,
     }: {
       userId: string;
       extraMinutes?: number | null;
       extraAttempts?: number | null;
       extendedCloseAt?: string | null;
+      reason?: string | null;
     }): Promise<void> => {
       return unwrapApi(
         (apiClient as any).PUT('/courses/{courseId}/quizzes/{blockId}/exceptions/{userId}', {
           params: { path: { courseId, blockId, userId } },
-          body: { extraMinutes, extraAttempts, extendedCloseAt },
+          body: { extraMinutes, extraAttempts, extendedCloseAt, reason },
         })
       );
     },

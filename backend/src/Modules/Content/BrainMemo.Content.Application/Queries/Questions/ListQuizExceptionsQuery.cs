@@ -4,6 +4,9 @@ using BrainMemo.Content.Contracts.Dtos;
 using BrainMemo.Course.Contracts;
 using BrainMemo.Course.Contracts.Dtos;
 using BrainMemo.Course.Contracts.Enums;
+using BrainMemo.Identity.Contracts;
+using BrainMemo.Profile.Contracts;
+using BrainMemo.Profile.Contracts.Dtos;
 using BrainMemo.SharedKernel.Results;
 
 namespace BrainMemo.Content.Application.Queries.Questions;
@@ -15,7 +18,9 @@ public sealed record ListQuizExceptionsQuery(
 
 public sealed class ListQuizExceptionsQueryHandler(
     IContentRepository contentRepository,
-    ICourseContract courseContract) : IQueryHandler<ListQuizExceptionsQuery, IReadOnlyList<QuizExceptionDto>>
+    ICourseContract courseContract,
+    IIdentityContract? identityContract = null,
+    IProfileContract? profileContract = null) : IQueryHandler<ListQuizExceptionsQuery, IReadOnlyList<QuizExceptionDto>>
 {
     public async Task<Result<IReadOnlyList<QuizExceptionDto>>> Handle(ListQuizExceptionsQuery request, CancellationToken cancellationToken)
     {
@@ -35,11 +40,44 @@ public sealed class ListQuizExceptionsQueryHandler(
         }
 
         var exceptions = await contentRepository.ListQuizExceptionsAsync(request.QuizBlockId, cancellationToken);
-        var dtos = exceptions.Select(e => new QuizExceptionDto(
-            e.UserId,
-            e.ExtraMinutes,
-            e.ExtraAttempts,
-            e.ExtendedCloseAt)).ToList();
+
+        Dictionary<Guid, UserSummaryDto> userMap = [];
+        Dictionary<Guid, DisplayInfoDto> profileMap = [];
+        if (exceptions.Count > 0)
+        {
+            var userIds = exceptions.Select(e => e.UserId).Distinct().ToList();
+            if (identityContract is not null)
+            {
+                var usersResult = await identityContract.GetUserSummary(userIds, cancellationToken);
+                if (usersResult.IsSuccess && usersResult.Value is not null)
+                {
+                    userMap = usersResult.Value.ToDictionary(u => u.Id);
+                }
+            }
+
+            if (profileContract is not null)
+            {
+                var profilesResult = await profileContract.GetDisplayInfo(userIds, cancellationToken);
+                if (profilesResult.IsSuccess && profilesResult.Value is not null)
+                {
+                    profileMap = profilesResult.Value.ToDictionary(p => p.UserId);
+                }
+            }
+        }
+
+        var dtos = exceptions.Select(e =>
+        {
+            userMap.TryGetValue(e.UserId, out var user);
+            profileMap.TryGetValue(e.UserId, out var profile);
+            return new QuizExceptionDto(
+                e.UserId,
+                e.ExtraMinutes,
+                e.ExtraAttempts,
+                e.ExtendedCloseAt,
+                e.Reason,
+                profile?.DisplayName,
+                user?.Email);
+        }).ToList();
 
         return Result.Success<IReadOnlyList<QuizExceptionDto>>(dtos);
     }
