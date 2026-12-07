@@ -79,7 +79,8 @@ public sealed class ListChapterQuizzesQueryHandler(
                         r.FilterTag,
                         r.FilterDifficultyCode,
                         r.FilterQuestionType?.ToString().ToUpperInvariant())).ToList(),
-                    qp.Select(p => new QuizPrerequisiteDto(p.TargetKind.ToString().ToUpperInvariant(), p.TargetId)).ToList()
+                    qp.Select(p => new QuizPrerequisiteDto(p.TargetKind.ToString().ToUpperInvariant(), p.TargetId)).ToList(),
+                    qc.AllowReview
                 );
             }
 
@@ -119,7 +120,8 @@ public sealed class ListChapterQuizzesQueryHandler(
                         r.FilterTag,
                         r.FilterDifficultyCode,
                         r.FilterQuestionType?.ToString().ToUpperInvariant())).ToList(),
-                    qp.Select(p => new QuizPrerequisiteDto(p.TargetKind.ToString().ToUpperInvariant(), p.TargetId)).ToList()
+                    qp.Select(p => new QuizPrerequisiteDto(p.TargetKind.ToString().ToUpperInvariant(), p.TargetId)).ToList(),
+                    qc.AllowReview
                 );
             }
 

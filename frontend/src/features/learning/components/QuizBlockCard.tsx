@@ -108,7 +108,14 @@ export function QuizBlockCard({
           </div>
           <h3 className="text-base sm:text-lg font-bold text-foreground">{title}</h3>
           {description && (
-            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">{description}</p>
+            description.includes('<') ? (
+              <div
+                className="text-xs sm:text-sm text-muted-foreground leading-relaxed prose dark:prose-invert max-w-none [&_p]:my-0.5"
+                dangerouslySetInnerHTML={{ __html: description }}
+              />
+            ) : (
+              <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">{description}</p>
+            )
           )}
         </div>
 

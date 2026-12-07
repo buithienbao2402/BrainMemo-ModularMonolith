@@ -46,6 +46,9 @@ public sealed class AiGenerationJobConfiguration : IEntityTypeConfiguration<AiGe
             .IsRequired();
 
         builder.Property(j => j.ResultCount).HasColumnName("result_count");
+        builder.Property(j => j.ResultJson).HasColumnName("result_json").HasColumnType("mediumtext");
+        builder.Property(j => j.ModelName).HasColumnName("model_name").HasMaxLength(100);
+        builder.Property(j => j.DurationMs).HasColumnName("duration_ms");
         builder.Property(j => j.ErrorMessage).HasColumnName("error_message").HasMaxLength(500);
         builder.Property(j => j.StartedAt).HasColumnName("started_at");
         builder.Property(j => j.CompletedAt).HasColumnName("completed_at");

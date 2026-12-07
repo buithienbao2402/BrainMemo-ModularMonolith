@@ -6,7 +6,8 @@ public sealed record AiJobRequest(
     Guid? SourceChapterId = null,
     int? Count = null,
     string? Difficulty = null,
-    IReadOnlyList<string>? TypeFilter = null);
+    IReadOnlyList<string>? TypeFilter = null,
+    IReadOnlyList<Guid>? SourceChapterIds = null);
 
 public sealed record SystemSettingsRequest(
     int? AiDailyQuota = null,

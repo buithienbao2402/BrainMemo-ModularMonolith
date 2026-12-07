@@ -177,6 +177,9 @@ describe('App Shell (SCR-COM-01, SCR-COM-02, SCR-COM-03, Guards, Theme)', () => 
       within(sidebar).getByRole('link', { name: 'Cấu hình AI kiểm duyệt' })
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Về trang học tập' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'BrainMemo' })).not.toBeInTheDocument();
+    const bellButton = screen.getByRole('button', { name: /thông báo/i });
+    expect(bellButton).toHaveClass('text-zinc-100');
     adminRender.unmount();
 
     // Locked account handling -> SCR-COM-03

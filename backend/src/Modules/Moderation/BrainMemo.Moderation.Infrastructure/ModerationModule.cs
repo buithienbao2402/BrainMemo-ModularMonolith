@@ -1,9 +1,12 @@
+using BrainMemo.BuildingBlocks.Abstractions.Events;
 using BrainMemo.BuildingBlocks.Abstractions.Modules;
 using BrainMemo.BuildingBlocks.Abstractions.Transactions;
+using BrainMemo.Identity.Contracts.Events;
 using BrainMemo.Moderation.Application.Abstractions;
 using BrainMemo.Moderation.Contracts;
 using BrainMemo.Moderation.Infrastructure.BackgroundJobs;
 using BrainMemo.Moderation.Infrastructure.Contracts;
+using BrainMemo.Moderation.Infrastructure.EventHandlers;
 using BrainMemo.Moderation.Infrastructure.Persistence;
 using BrainMemo.Moderation.Infrastructure.Transactions;
 using Microsoft.EntityFrameworkCore;
@@ -37,6 +40,9 @@ public sealed class ModerationModule : IModule
         services.AddScoped<IModerationRepository, ModerationRepository>();
         services.AddScoped<IModerationTransaction, ModerationTransaction>();
         services.AddScoped<IModerationContract, ModerationContractService>();
+        services.AddScoped<IIntegrationEventHandler<AccountLocked>, AccountLockedEventHandler>();
+        services.AddScoped<IIntegrationEventHandler<AccountUnlocked>, AccountUnlockedEventHandler>();
+        services.AddScoped<IIntegrationEventHandler<AdminRoleChanged>, AdminRoleChangedEventHandler>();
         services.AddHostedService<RestoreExpiredHiddenCoursesWorker>();
     }
 }

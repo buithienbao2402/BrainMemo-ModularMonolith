@@ -9,7 +9,8 @@ public sealed record AdminListUsersQuery(
     int Page = 1,
     int PageSize = 20,
     string? Search = null,
-    string? Status = null) : IRequest<Result<AdminUserListResponse>>;
+    string? Status = null,
+    string? Role = null) : IRequest<Result<AdminUserListResponse>>;
 
 public sealed class AdminListUsersQueryHandler(
     IIdentityAdminRepository adminRepository)
@@ -27,6 +28,7 @@ public sealed class AdminListUsersQueryHandler(
             pageSize,
             request.Search,
             request.Status,
+            request.Role,
             ct).ConfigureAwait(false);
 
         return Result.Success(response);

@@ -39,7 +39,8 @@ public sealed class AiController(ISender sender) : ControllerBase
             request.SourceChapterId,
             request.Count,
             request.Difficulty,
-            request.TypeFilter);
+            request.TypeFilter,
+            request.SourceChapterIds);
 
         Result<AiJobDto> result = await sender.Send(command, ct).ConfigureAwait(false);
 
@@ -70,7 +71,8 @@ public sealed class AiController(ISender sender) : ControllerBase
             request.SourceKind,
             request.SourceText,
             request.SourceChapterId,
-            request.Count);
+            request.Count,
+            request.SourceChapterIds);
 
         Result<AiJobDto> result = await sender.Send(command, ct).ConfigureAwait(false);
 

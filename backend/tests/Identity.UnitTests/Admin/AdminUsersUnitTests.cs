@@ -327,4 +327,63 @@ public sealed class AdminUsersUnitTests
         Assert.Equal(UnlockKind.AutoExpired, unlockedEvent.Kind);
         Assert.Equal(sanction1, unlockedEvent.SanctionId);
     }
+
+    [Fact]
+    public async Task GrantAndRevokeAdmin_EmitAdminRoleChangedEvents_AndListUsersFiltersByRoleAndOverview()
+    {
+        await using IdentityDbContext db = CreateInMemoryDbContext();
+        TestClock clock = new(BaseTime);
+        FakeEventBus eventBus = new();
+        IdentityAdminRepository repo = new(db, clock, eventBus);
+        IdentityContractService contractService = new(db, clock, eventBus, NullLogger<IdentityContractService>.Instance);
+
+        User adminUser = CreateTestUser("rootadmin@example.com", BaseTime);
+        User targetUser = CreateTestUser("member@example.com", BaseTime.AddMinutes(1));
+        db.Users.AddRange(adminUser, targetUser);
+        db.AdminGrants.Add(AdminGrant.Create(Guid.NewGuid(), adminUser.Id, BaseTime, adminUser.Id).Value);
+        await db.SaveChangesAsync();
+
+        GrantAdminCommandHandler grantHandler = new(repo, clock);
+        RevokeAdminCommandHandler revokeHandler = new(repo, clock);
+
+        Result grantRes = await grantHandler.Handle(new GrantAdminCommand(targetUser.Id, adminUser.Id), CancellationToken.None);
+        Assert.True(grantRes.IsSuccess);
+        AdminRoleChanged grantedEvt = Assert.IsType<AdminRoleChanged>(Assert.Single(eventBus.PublishedEvents));
+        Assert.True(grantedEvt.Granted);
+        Assert.Equal(adminUser.Id, grantedEvt.ActorAdminId);
+        Assert.Equal(targetUser.Id, grantedEvt.TargetUserId);
+        Assert.Equal("member@example.com", grantedEvt.TargetUserEmail);
+
+        AdminUserListResponse adminOnlyList = await repo.ListUsersAsync(1, 20, null, null, "ADMIN", CancellationToken.None);
+        Assert.Equal(2, adminOnlyList.Meta.Total);
+        Assert.Equal(2, adminOnlyList.TotalAdmins);
+        Assert.Equal(0, adminOnlyList.TotalRegularUsers);
+
+        Result revokeRes = await revokeHandler.Handle(new RevokeAdminCommand(targetUser.Id, adminUser.Id), CancellationToken.None);
+        Assert.True(revokeRes.IsSuccess);
+        Assert.Equal(2, eventBus.PublishedEvents.Count);
+        AdminRoleChanged revokedEvt = Assert.IsType<AdminRoleChanged>(eventBus.PublishedEvents[1]);
+        Assert.False(revokedEvt.Granted);
+
+        Result lockRes = await contractService.LockAccountByAdmin(
+            targetUser.Id,
+            LockType.Temporary,
+            BaseTime.AddDays(3),
+            "Spam link",
+            Guid.NewGuid(),
+            adminUser.Id,
+            CancellationToken.None);
+        Assert.True(lockRes.IsSuccess);
+
+        Result<LockedUsersOverviewDto> overviewRes = await contractService.GetLockedUsersOverview(10, CancellationToken.None);
+        Assert.True(overviewRes.IsSuccess);
+        Assert.Equal(1, overviewRes.Value.TotalLockedCount);
+        LockedUserSummaryDto lockedSummary = Assert.Single(overviewRes.Value.RecentLockedUsers);
+        Assert.Equal("member@example.com", lockedSummary.Email);
+        Assert.Equal("Spam link", lockedSummary.LockReason);
+
+        AdminUserListResponse lockedList = await repo.ListUsersAsync(1, 20, targetUser.Id.ToString(), "LOCKED", null, CancellationToken.None);
+        AdminUserDto dto = Assert.Single(lockedList.Items);
+        Assert.Equal("Spam link", dto.LockReason);
+    }
 }

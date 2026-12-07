@@ -5,9 +5,11 @@ import { NotificationDropdown } from '@/features/notification';
 export function NotificationBellLink({
   unreadCount,
   className,
+  badgeClassName,
 }: {
   unreadCount: number;
   className?: string;
+  badgeClassName?: string;
 }) {
   const { t } = useTranslation();
   const label =
@@ -20,7 +22,11 @@ export function NotificationBellLink({
       <Link to="/notifications" className="sr-only" aria-label={label}>
         {label}
       </Link>
-      <NotificationDropdown unreadCount={unreadCount} className={className} />
+      <NotificationDropdown
+        unreadCount={unreadCount}
+        className={className}
+        badgeClassName={badgeClassName}
+      />
     </>
   );
 }

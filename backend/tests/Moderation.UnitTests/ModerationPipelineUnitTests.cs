@@ -186,6 +186,8 @@ public sealed class ModerationPipelineUnitTests
         public HashSet<Guid> AdminIds { get; } = [];
         public List<(Guid UserId, LockType Type, DateTimeOffset? Until, string Reason)> LockedAccounts { get; } = [];
         public List<(Guid UserId, string Reason)> UnlockedAccounts { get; } = [];
+        public LockedUsersOverviewDto LockedOverview { get; set; } = new(0, []);
+        public List<UserSummaryDto> UserSummaries { get; } = [];
 
         public Task<Result<AccountStatusDto>> GetAccountStatus(Guid userId, CancellationToken ct = default)
             => Task.FromResult(Result.Success(new AccountStatusDto("ACTIVE", null, null, true)));
@@ -197,7 +199,10 @@ public sealed class ModerationPipelineUnitTests
             => Task.FromResult(Result.Success(AdminIds.Count <= 1 && AdminIds.Contains(userId)));
 
         public Task<Result<IReadOnlyList<UserSummaryDto>>> GetUserSummary(IReadOnlyList<Guid> userIds, CancellationToken ct = default)
-            => Task.FromResult(Result.Success<IReadOnlyList<UserSummaryDto>>([]));
+            => Task.FromResult(Result.Success<IReadOnlyList<UserSummaryDto>>(UserSummaries.Where(u => userIds.Contains(u.Id)).ToList()));
+
+        public Task<Result<LockedUsersOverviewDto>> GetLockedUsersOverview(int limit = 10, CancellationToken ct = default)
+            => Task.FromResult(Result.Success(LockedOverview));
 
         public Task<Result<Page<Guid>>> ListActiveUserIds(Guid? afterId, int limit, CancellationToken ct = default)
             => Task.FromResult(Result.Success(new Page<Guid>([], null, false)));
@@ -665,5 +670,61 @@ public sealed class ModerationPipelineUnitTests
         Assert.True(result.IsSuccess);
         Assert.Equal(1, result.Value.PendingReports);
         Assert.Equal(0, result.Value.PendingCourseReviews);
+    }
+
+    [Fact]
+    public async Task DirectAdminIdentityEvents_WriteAuditLogsAndSyncDashboardLockedUsers()
+    {
+        await using ModerationDbContext db = CreateInMemoryDbContext();
+        TestClock clock = new(BaseTime);
+        ModerationRepository repo = new(db);
+
+        Guid adminId = Guid.NewGuid();
+        Guid userId = Guid.NewGuid();
+        Guid sanctionId = Guid.NewGuid();
+
+        AccountLockedEventHandler lockHandler = new(db, repo, NullLogger<AccountLockedEventHandler>.Instance);
+        AccountUnlockedEventHandler unlockHandler = new(db, repo, NullLogger<AccountUnlockedEventHandler>.Instance);
+        AdminRoleChangedEventHandler roleHandler = new(db, repo, NullLogger<AdminRoleChangedEventHandler>.Instance);
+
+        await lockHandler.HandleAsync(
+            new AccountLocked(Guid.NewGuid(), BaseTime, userId, LockType.Temporary, BaseTime.AddDays(5), sanctionId, adminId, "Vi phạm spam", "user@test.local", FromDirectAdmin: true),
+            CancellationToken.None);
+
+        await roleHandler.HandleAsync(
+            new AdminRoleChanged(Guid.NewGuid(), BaseTime.AddMinutes(1), userId, "user@test.local", Granted: true, adminId),
+            CancellationToken.None);
+
+        await unlockHandler.HandleAsync(
+            new AccountUnlocked(Guid.NewGuid(), BaseTime.AddMinutes(2), userId, sanctionId, UnlockKind.Manual, adminId, "Đã khắc phục", "user@test.local", FromDirectAdmin: true),
+            CancellationToken.None);
+
+        FakeIdentityContract fakeIdentity = new();
+        fakeIdentity.UserSummaries.Add(new UserSummaryDto(adminId, "ACTIVE", BaseTime, "admin@test.local"));
+        fakeIdentity.LockedOverview = new LockedUsersOverviewDto(1, [
+            new LockedUserSummaryDto(userId, "locked@test.local", "LOCKED_TEMPORARY", BaseTime, BaseTime.AddDays(5), "Vi phạm spam", sanctionId)
+        ]);
+
+        ListAuditLogsQueryHandler logsHandler = new(repo, fakeIdentity);
+        Result<PagedListResponse<AuditLogDto>> logsResult = await logsHandler.Handle(
+            new ListAuditLogsQuery(null, null, null, null, null, 1, 20),
+            CancellationToken.None);
+
+        Assert.True(logsResult.IsSuccess);
+        Assert.Equal(3, logsResult.Value.Items.Count);
+        Assert.Contains(logsResult.Value.Items, l => l.Action == "ACCOUNT_LOCKED_TEMPORARY" && l.ActorName == "admin@test.local" && l.ObjectLabel == "user@test.local");
+        Assert.Contains(logsResult.Value.Items, l => l.Action == "ADMIN_ROLE_GRANTED");
+        Assert.Contains(logsResult.Value.Items, l => l.Action == "ACCOUNT_UNLOCKED" && l.Reason == "Đã khắc phục");
+
+        Sanction? liftedSanction = await repo.FindSanctionByIdAsync(sanctionId);
+        Assert.NotNull(liftedSanction);
+        Assert.False(liftedSanction.IsActive);
+
+        GetModerationDashboardQueryHandler dashHandler = new(repo, clock, null, fakeIdentity);
+        Result<ModerationDashboardDto> dashResult = await dashHandler.Handle(new GetModerationDashboardQuery(), CancellationToken.None);
+        Assert.True(dashResult.IsSuccess);
+        Assert.Equal(1, dashResult.Value.LockedUsersCount);
+        Assert.Single(dashResult.Value.LockedUsers);
+        Assert.Equal(0, dashResult.Value.PendingAiFlagsCount);
     }
 }

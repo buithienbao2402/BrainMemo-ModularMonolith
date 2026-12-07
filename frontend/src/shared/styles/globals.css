@@ -128,3 +128,25 @@
     background: hsl(var(--background));
   }
 }
+
+@layer components {
+  .admin-action-popover[data-fallback-coords='true'] {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+  }
+
+  @supports (position-area: block-end) and (anchor-name: --a) {
+    .admin-action-popover[data-anchored='true'] {
+      position: fixed;
+      inset: auto;
+      margin: 0;
+      top: auto !important;
+      left: auto !important;
+      right: auto !important;
+      bottom: auto !important;
+      position-area: block-end span-inline-start;
+      position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    }
+  }
+}

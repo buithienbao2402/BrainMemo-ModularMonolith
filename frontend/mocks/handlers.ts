@@ -4260,6 +4260,19 @@ export const handlers = [
     ]);
   }),
 
+  // Get component
+  http.get('*/api/v1/courses/:courseId/assessment/components/:blockId', ({ params }) => {
+    return HttpResponse.json({
+      blockId: String(params.blockId),
+      sourceKind: 'QUIZ',
+      title: 'Hợp phần điểm',
+      maxScore: 10,
+      courseWeight: 0,
+      isComponent: false,
+      cloWeights: [],
+    });
+  }),
+
   // Upsert component
   http.put('*/api/v1/courses/:courseId/assessment/components/:blockId', async ({ params, request }) => {
     const body = (await request.json()) as any;
@@ -5240,17 +5253,42 @@ export const handlers = [
   }),
 
   http.get('*/api/v1/ai/jobs/:id', ({ params }) => {
+    const idStr = String(params.id);
+    const isFlashcard = idStr.includes('fc');
+    const mockQuestions = [
+      {
+        questionId: 'q-mock-1',
+        itemNo: 1,
+        questionType: 'MULTIPLE_CHOICE',
+        stem: 'Trong mô hình LEGB của Python, thứ tự ưu tiên tìm kiếm biến được thực hiện theo trình tự nào sau đây?',
+        explanation:
+          'Python tìm kiếm định danh theo quy tắc LEGB: trước hết tìm trong phạm vi cục bộ (Local), sau đó tới các hàm bao ngoài (Enclosing), tiếp đến là phạm vi toàn cục (Global) và cuối cùng là các hàm có sẵn (Built-in).',
+        defaultPoints: 1.0,
+        tags: ['Python', 'LEGB'],
+        options: [
+          { position: 1, content: 'Local -> Enclosing -> Global -> Built-in', isCorrect: true },
+          { position: 2, content: 'Built-in -> Global -> Enclosing -> Local', isCorrect: false },
+          { position: 3, content: 'Global -> Local -> Enclosing -> Built-in', isCorrect: false },
+          { position: 4, content: 'Enclosing -> Local -> Global -> Built-in', isCorrect: false },
+        ],
+      },
+    ];
+    const mockCards = [
+      { front: 'Local Scope (L)', back: 'Phạm vi bên trong hàm hiện tại, chỉ tồn tại trong lúc hàm thực thi.' },
+      { front: 'Enclosing Scope (E)', back: 'Phạm vi của các hàm bao ngoài trong cấu trúc hàm lồng nhau.' },
+    ];
     return HttpResponse.json({
-      id: params.id,
-      jobId: params.id,
-      jobType: 'QUIZ',
+      id: idStr,
+      jobId: idStr,
+      jobType: isFlashcard ? 'FLASHCARD' : 'QUIZ',
       status: 'COMPLETED',
-      resultCount: 5,
-      totalCostUsd: 0.002,
-      generatedItemsCount: 5,
-      failureReason: null,
-      createdAtUtc: new Date().toISOString(),
-      completedAtUtc: new Date().toISOString(),
+      resultCount: isFlashcard ? mockCards.length : mockQuestions.length,
+      resultJson: JSON.stringify(isFlashcard ? mockCards : mockQuestions),
+      modelName: 'Gemini 2.0 Flash',
+      durationMs: 1200,
+      errorMessage: null,
+      createdAt: new Date().toISOString(),
+      completedAt: new Date().toISOString(),
     });
   }),
 

@@ -1,3 +1,4 @@
+using BrainMemo.BuildingBlocks.Abstractions.Events;
 using BrainMemo.Course.Contracts;
 using BrainMemo.Course.Contracts.Enums;
 using BrainMemo.Identity.Contracts;
@@ -5,6 +6,7 @@ using BrainMemo.Learning.Contracts;
 using BrainMemo.Moderation.Application.Abstractions;
 using BrainMemo.Moderation.Application.DTOs;
 using BrainMemo.Moderation.Contracts.Enums;
+using BrainMemo.Moderation.Contracts.Events;
 using BrainMemo.Moderation.Domain.Entities;
 using BrainMemo.SharedKernel.Results;
 using BrainMemo.SharedKernel.Time;
@@ -22,7 +24,8 @@ public sealed class LiftSanctionCommandHandler(
     IIdentityContract identityContract,
     ICourseContract courseContract,
     ILearningContract learningContract,
-    IClock clock) : IRequestHandler<LiftSanctionCommand, Result>
+    IClock clock,
+    IEventBus? eventBus = null) : IRequestHandler<LiftSanctionCommand, Result>
 {
     public async Task<Result> Handle(LiftSanctionCommand command, CancellationToken ct)
     {
@@ -103,6 +106,21 @@ public sealed class LiftSanctionCommandHandler(
         }
 
         await repository.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        if (eventBus is not null)
+        {
+            await eventBus.Publish(
+                new SanctionLifted(
+                    Guid.NewGuid(),
+                    utcNow,
+                    sanction.Id,
+                    sanction.SubjectUserId,
+                    sanction.SanctionType.ToCanonicalCode(),
+                    sanction.TargetType.ToCanonicalCode(),
+                    sanction.TargetId,
+                    command.Request.Reason),
+                ct).ConfigureAwait(false);
+        }
 
         return Result.Success();
     }

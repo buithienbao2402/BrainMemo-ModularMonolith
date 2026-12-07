@@ -7,6 +7,9 @@ export interface LockedAccountDetails {
   title: string;
   lockReason?: string | null;
   lockedUntil?: string | null;
+  lockedAt?: string | null;
+  accountCode?: string | null;
+  userName?: string | null;
 }
 
 export interface AuthContextValue {

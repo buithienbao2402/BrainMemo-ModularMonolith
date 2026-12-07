@@ -132,8 +132,54 @@ public sealed class SaveChapterDraftCommandHandler(
                     break;
 
                 case BlockType.Quiz:
-                case BlockType.Assignment:
                     if (string.IsNullOrWhiteSpace(b.Title))
+                    {
+                        return Result.Failure<ChapterDetailDto>(new Error("TITLE_REQUIRED", $"Title is required for {blockType} block."));
+                    }
+
+                    if (b.QuizConfig is not null)
+                    {
+                        QuizConfigDto qcVal = b.QuizConfig;
+                        if ((qcVal.OpenAt is null) != (qcVal.CloseAt is null))
+                        {
+                            return Result.Failure<ChapterDetailDto>(new Error("QUIZ_WINDOW_INVALID", "Phải cung cấp đầy đủ cả thời gian mở đề và thời gian đóng đề."));
+                        }
+
+                        if (qcVal.OpenAt.HasValue && qcVal.CloseAt.HasValue && qcVal.OpenAt.Value >= qcVal.CloseAt.Value)
+                        {
+                            return Result.Failure<ChapterDetailDto>(new Error("QUIZ_WINDOW_INVALID", "Thời gian mở đề phải trước thời gian đóng đề."));
+                        }
+
+                        if (qcVal.OpenAt is null && (!qcVal.TimeLimitMinutes.HasValue || qcVal.TimeLimitMinutes.Value <= 0))
+                        {
+                            return Result.Failure<ChapterDetailDto>(new Error("QUIZ_TIMELIMIT_REQUIRED", "Khi đăng ngay không hẹn giờ mở/đóng, vui lòng nhập thời gian làm bài lớn hơn 0 phút."));
+                        }
+
+                        if (qcVal.TimeLimitMinutes.HasValue && qcVal.TimeLimitMinutes.Value <= 0)
+                        {
+                            return Result.Failure<ChapterDetailDto>(new Error("QUIZ_TIMELIMIT_INVALID", "Thời gian làm bài phải lớn hơn 0 phút."));
+                        }
+
+                        if (qcVal.MaxAttempts.HasValue && qcVal.MaxAttempts.Value <= 0)
+                        {
+                            return Result.Failure<ChapterDetailDto>(new Error("QUIZ_ATTEMPTS_INVALID", "Số lần được làm phải lớn hơn 0."));
+                        }
+
+                        if (qcVal.PassScore.HasValue && (qcVal.PassScore.Value < 0 || qcVal.PassScore.Value > 100))
+                        {
+                            return Result.Failure<ChapterDetailDto>(new Error("QUIZ_PASS_SCORE_INVALID", "Điểm ngưỡng đạt phải nằm trong khoảng 0 đến 100%."));
+                        }
+
+                        if (Enum.TryParse<QuizResultDisplay>(qcVal.ResultDisplay, true, out var parsedDisplay) &&
+                            parsedDisplay == QuizResultDisplay.AfterClose &&
+                            !qcVal.CloseAt.HasValue)
+                        {
+                            return Result.Failure<ChapterDetailDto>(new Error("QUIZ_RESULT_DISPLAY_INVALID", "Chế độ 'Sau khi đóng bài' yêu cầu phải hẹn thời gian đóng đề."));
+                        }
+                    }
+                    break;
+                case BlockType.Assignment:
+                    if (string.IsNullOrWhiteSpace(b.Title) && string.IsNullOrWhiteSpace(b.Body))
                     {
                         return Result.Failure<ChapterDetailDto>(new Error("TITLE_REQUIRED", $"Title is required for {blockType} block."));
                     }
@@ -151,12 +197,16 @@ public sealed class SaveChapterDraftCommandHandler(
 
             Guid blockId = b.Id != Guid.Empty ? b.Id : Guid.NewGuid();
 
+            string? effectiveTitle = blockType == BlockType.Assignment && string.IsNullOrWhiteSpace(b.Title)
+                ? "Bài tập thực hành"
+                : b.Title;
+
             var block = new Block(
                 blockId,
                 chapter.Id,
                 blockType,
                 b.Position > 0 ? b.Position : (i + 1),
-                b.Title,
+                effectiveTitle,
                 sanitizedBody,
                 b.ResourceId,
                 b.QuestionId,
@@ -170,6 +220,7 @@ public sealed class SaveChapterDraftCommandHandler(
             sanitizedBlockDtos.Add(b with
             {
                 Id = blockId,
+                Title = effectiveTitle,
                 BlockType = ChapterDetailMapper.FormatBlockType(blockType),
                 Position = block.Position,
                 Body = sanitizedBody,
@@ -186,26 +237,38 @@ public sealed class SaveChapterDraftCommandHandler(
             if (b.BlockType.Equals("Quiz", StringComparison.OrdinalIgnoreCase) && b.QuizConfig is not null)
             {
                 QuizConfigDto qc = b.QuizConfig;
-                Enum.TryParse<QuizResultDisplay>(qc.ResultDisplay, true, out var display);
+                if (!Enum.TryParse<QuizResultDisplay>(qc.ResultDisplay, true, out var display) || display == 0)
+                {
+                    display = QuizResultDisplay.AfterSubmit;
+                }
 
                 QuizConfig? existingQuizConfig = await contentRepository.GetQuizConfigAsync(b.Id, cancellationToken);
                 string? passwordHash = existingQuizConfig?.PasswordHash;
-                if (!string.IsNullOrWhiteSpace(qc.Password))
+                if (qc.ClearPassword)
+                {
+                    passwordHash = null;
+                }
+                else if (!string.IsNullOrWhiteSpace(qc.Password))
                 {
                     passwordHash = _quizPasswordHasher.Hash(qc.Password);
                 }
+
+                ushort? maxAttempts = qc.MaxAttempts.HasValue && qc.MaxAttempts.Value > 0
+                    ? (ushort)qc.MaxAttempts.Value
+                    : null;
 
                 var quizConfig = new QuizConfig(
                     b.Id,
                     qc.OpenAt,
                     qc.CloseAt,
                     qc.TimeLimitMinutes.HasValue ? (ushort)qc.TimeLimitMinutes.Value : null,
-                    qc.MaxAttempts.HasValue ? (ushort)qc.MaxAttempts.Value : (ushort)1,
+                    maxAttempts,
                     qc.PassScore,
                     display,
                     qc.ShuffleQuestions,
                     qc.ShuffleOptions,
-                    passwordHash);
+                    passwordHash,
+                    qc.AllowReview);
 
                 var quizQuestions = qc.Questions?
                     .Select(q => new QuizQuestion(b.Id, q.QuestionId, q.Position, q.Points))
@@ -277,6 +340,7 @@ public sealed class SaveChapterDraftCommandHandler(
                     resultDisplay = b.QuizConfig.ResultDisplay,
                     shuffleQuestions = b.QuizConfig.ShuffleQuestions,
                     shuffleOptions = b.QuizConfig.ShuffleOptions,
+                    allowReview = b.QuizConfig.AllowReview,
                     hasPassword = b.QuizConfig.HasPassword,
                     questions = b.QuizConfig.Questions?.Select(q => new
                     {
@@ -301,16 +365,11 @@ public sealed class SaveChapterDraftCommandHandler(
 
         await contentRepository.SaveChangesAsync(cancellationToken);
 
-        var resultDto = new ChapterDetailDto(
-            chapter.Id,
-            chapter.CourseId,
-            chapter.Position,
-            chapter.Title,
-            chapter.Description,
-            chapter.Status.ToString().ToUpperInvariant(),
-            chapter.LastVersionNo,
-            chapter.PublishedVersionNo,
-            sanitizedBlockDtos);
+        ChapterDetailDto resultDto = await ChapterDetailMapper.MapToDetailDtoAsync(
+            chapter,
+            domainBlocks,
+            contentRepository,
+            cancellationToken);
 
         return Result.Success(resultDto);
     }

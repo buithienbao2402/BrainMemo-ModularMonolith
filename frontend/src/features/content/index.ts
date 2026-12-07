@@ -7,6 +7,7 @@ export * from './components/FlashcardBlockEditor';
 export * from './components/QuestionBlockEditor';
 export * from './components/AssignmentBlockEditor';
 export * from './components/QuizBlockEditor';
+export * from './components/QuizConfigScreen';
 export * from './components/BlockItem';
 export * from './components/AddBlockMenu';
 export * from './components/ResourceDrawer';

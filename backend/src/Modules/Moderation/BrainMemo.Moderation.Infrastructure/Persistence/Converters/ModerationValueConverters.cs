@@ -33,6 +33,9 @@ internal sealed class AuditActionValueConverter()
         AuditAction.AccountUnlocked => "ACCOUNT_UNLOCKED",
         AuditAction.CoursePublishApproved => "COURSE_PUBLISH_APPROVED",
         AuditAction.CoursePublishRejected => "COURSE_PUBLISH_REJECTED",
+        AuditAction.AdminRoleGranted => "ADMIN_ROLE_GRANTED",
+        AuditAction.AdminRoleRevoked => "ADMIN_ROLE_REVOKED",
+        AuditAction.CourseUnpublished => "COURSE_UNPUBLISHED",
         _ => "REPORT_ACCEPTED"
     };
 
@@ -50,6 +53,9 @@ internal sealed class AuditActionValueConverter()
         "ACCOUNTUNLOCKED" => AuditAction.AccountUnlocked,
         "COURSEPUBLISHAPPROVED" => AuditAction.CoursePublishApproved,
         "COURSEPUBLISHREJECTED" => AuditAction.CoursePublishRejected,
+        "ADMINROLEGRANTED" => AuditAction.AdminRoleGranted,
+        "ADMINROLEREVOKED" => AuditAction.AdminRoleRevoked,
+        "COURSEUNPUBLISHED" => AuditAction.CourseUnpublished,
         _ => Enum.TryParse<AuditAction>(str.Replace("_", string.Empty), true, out var val) ? val : AuditAction.ReportAccepted
     };
 }

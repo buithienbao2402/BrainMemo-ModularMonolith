@@ -464,6 +464,14 @@ public sealed class FakeContentRepository : IContentRepository
         return Task.CompletedTask;
     }
 
+    public Task DeleteQuestionAsync(Question question, CancellationToken ct = default)
+    {
+        QuestionOptions.RemoveAll(o => o.QuestionId == question.Id);
+        QuestionTags.RemoveAll(t => t.QuestionId == question.Id);
+        Questions.Remove(question);
+        return Task.CompletedTask;
+    }
+
     public Task<IReadOnlyList<(Guid BlockId, string Title)>> GetQuestionUsageQuizzesAsync(Guid questionId, CancellationToken ct = default)
     {
         var quizBlockIds = QuizQuestions.Where(q => q.QuestionId == questionId).Select(q => q.QuizBlockId).Distinct().ToList();

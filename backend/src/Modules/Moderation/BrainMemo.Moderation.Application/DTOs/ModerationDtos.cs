@@ -73,7 +73,9 @@ public sealed record SanctionDto(
     Guid? LiftedByUserId,
     string? LiftReason,
     string? LiftKind,
-    bool IsActive);
+    bool IsActive,
+    string? Type = null,
+    string? Status = null);
 
 public sealed record AuditLogDto(
     Guid Id,
@@ -87,7 +89,8 @@ public sealed record AuditLogDto(
     string Reason,
     string? Details,
     Guid? ReportId,
-    Guid? SanctionId);
+    Guid? SanctionId,
+    string? ActorName = null);
 
 public sealed record ModerationDashboardDto(
     int PendingReports,

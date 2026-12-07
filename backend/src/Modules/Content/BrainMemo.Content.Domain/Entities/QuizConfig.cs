@@ -16,7 +16,8 @@ public class QuizConfig
         QuizResultDisplay resultDisplay = QuizResultDisplay.AfterSubmit,
         bool shuffleQuestions = false,
         bool shuffleOptions = false,
-        string? passwordHash = null)
+        string? passwordHash = null,
+        bool allowReview = true)
     {
         BlockId = blockId;
         OpenAt = openAt;
@@ -28,6 +29,7 @@ public class QuizConfig
         ShuffleQuestions = shuffleQuestions;
         ShuffleOptions = shuffleOptions;
         PasswordHash = passwordHash;
+        AllowReview = allowReview;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 
@@ -41,6 +43,7 @@ public class QuizConfig
     public bool ShuffleQuestions { get; private set; }
     public bool ShuffleOptions { get; private set; }
     public string? PasswordHash { get; private set; }
+    public bool AllowReview { get; private set; } = true;
     public DateTimeOffset UpdatedAt { get; private set; }
 
     public void Update(
@@ -52,7 +55,8 @@ public class QuizConfig
         QuizResultDisplay resultDisplay,
         bool shuffleQuestions,
         bool shuffleOptions,
-        string? passwordHash)
+        string? passwordHash,
+        bool allowReview = true)
     {
         OpenAt = openAt;
         CloseAt = closeAt;
@@ -62,7 +66,8 @@ public class QuizConfig
         ResultDisplay = resultDisplay;
         ShuffleQuestions = shuffleQuestions;
         ShuffleOptions = shuffleOptions;
-        if (passwordHash != null) PasswordHash = passwordHash;
+        PasswordHash = passwordHash;
+        AllowReview = allowReview;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 }

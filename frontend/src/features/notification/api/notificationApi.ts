@@ -89,6 +89,20 @@ export function formatNotificationContent(dto: NotificationDto): { title: string
           body: reason ? `Lý do: ${reason}` : 'Vui lòng kiểm tra lại nội dung khóa học và gửi duyệt lại.',
         };
       }
+      if (payload.subtype === 'REPORT_ACCEPTED') {
+        const reason = typeof payload.reason === 'string' ? payload.reason.trim() : '';
+        return {
+          title: 'Báo cáo vi phạm của bạn đã được chấp nhận',
+          body: reason ? `Kết quả xử lý: ${reason}` : 'Cảm ơn bạn đã góp phần giữ gìn cộng đồng BrainMemo.',
+        };
+      }
+      if (payload.subtype === 'REPORT_REJECTED') {
+        const reason = typeof payload.reason === 'string' ? payload.reason.trim() : '';
+        return {
+          title: 'Báo cáo vi phạm của bạn không được chấp nhận',
+          body: reason ? `Lý do: ${reason}` : 'Nội dung được báo cáo chưa đủ căn cứ vi phạm.',
+        };
+      }
       return {
         title: 'Kết quả xử lý báo cáo / kiểm duyệt',
         body: explicitBody || (typeof payload.reason === 'string' ? payload.reason : ''),
@@ -175,14 +189,65 @@ export function formatNotificationContent(dto: NotificationDto): { title: string
           'Nhấn để xem kết quả và nhận xét từ giảng viên.',
       };
 
-    case 'SANCTION':
+    case 'SANCTION': {
+      const subtype = String(payload.subtype || payload.sanctionType || '').toUpperCase();
+      const sanctionType = String(payload.sanctionType || subtype).toUpperCase();
+      const reason =
+        (typeof payload.reason === 'string' && payload.reason.trim()) ||
+        (typeof payload.lockReason === 'string' && payload.lockReason.trim()) ||
+        '';
+      const label = typeof payload.objectLabel === 'string' ? payload.objectLabel.trim() : '';
+
+      if (subtype === 'SANCTION_LIFTED') {
+        if (sanctionType === 'COURSE_HIDE') {
+          return {
+            title: 'Khóa học của bạn đã được khôi phục hiển thị',
+            body: reason ? `Lý do: ${reason}` : 'Chế tài tạm ẩn khóa học đã được quản trị viên gỡ bỏ.',
+          };
+        }
+        if (sanctionType === 'COMMENT_DELETE') {
+          return {
+            title: 'Bình luận của bạn đã được khôi phục',
+            body: reason ? `Lý do: ${reason}` : 'Bình luận của bạn đã được hiển thị trở lại.',
+          };
+        }
+        return {
+          title: 'Chế tài kỷ luật đã được gỡ bỏ',
+          body: reason ? `Lý do: ${reason}` : 'Trạng thái của bạn đã được khôi phục bình thường.',
+        };
+      }
+
+      if (subtype === 'COMMENT_DELETE') {
+        const excerpt = label ? ` ("${label}")` : '';
+        return {
+          title: `Bình luận của bạn${excerpt} đã bị xóa do vi phạm`,
+          body: reason ? `Lý do: ${reason}` : 'Quản trị viên đã áp dụng chế tài xóa bình luận của bạn.',
+        };
+      }
+
+      if (subtype === 'COURSE_HIDE') {
+        return {
+          title: label
+            ? `Khóa học "${label}" đã bị tạm ẩn do vi phạm`
+            : 'Khóa học của bạn đã bị tạm ẩn do vi phạm',
+          body: reason ? `Lý do: ${reason}` : 'Quản trị viên đã tạm ẩn khóa học khỏi hệ thống.',
+        };
+      }
+
+      if (subtype === 'COURSE_PERMANENT_DELETE') {
+        return {
+          title: label
+            ? `Khóa học "${label}" đã bị xóa vĩnh viễn do vi phạm`
+            : 'Khóa học của bạn đã bị xóa vĩnh viễn do vi phạm',
+          body: reason ? `Lý do: ${reason}` : 'Quản trị viên đã xóa vĩnh viễn khóa học vi phạm nghiêm trọng.',
+        };
+      }
+
       return {
         title: 'Thông báo xử lý vi phạm tài khoản',
-        body:
-          (typeof payload.reason === 'string' && payload.reason.trim()) ||
-          (typeof payload.lockReason === 'string' && payload.lockReason.trim()) ||
-          'Tài khoản của bạn vừa có cập nhật về trạng thái xử lý vi phạm.',
+        body: reason || 'Tài khoản của bạn vừa có cập nhật về trạng thái xử lý vi phạm.',
       };
+    }
 
     case 'SYSTEM_ANNOUNCEMENT':
     default:

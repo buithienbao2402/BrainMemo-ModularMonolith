@@ -17,7 +17,7 @@ public sealed class AdminUnlockUserCommandHandler(
         AdminUnlockUserCommand request,
         CancellationToken ct)
     {
-        return await identityContract.UnlockAccount(
+        return await identityContract.UnlockAccountByAdmin(
             request.TargetUserId,
             request.Reason,
             request.ActorAdminId,

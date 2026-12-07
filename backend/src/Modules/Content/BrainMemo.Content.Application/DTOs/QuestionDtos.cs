@@ -8,6 +8,13 @@ public sealed record QuestionBankDto(
 public sealed record SetDifficultySchemeRequest(
     string? DifficultyScheme);
 
+public sealed record QuestionSettingsDto(
+    IReadOnlyList<int>? CaseSensitiveBlanks = null,
+    IReadOnlyList<string>? Distractors = null,
+    bool? PartialCredit = null,
+    bool? ShuffleRight = null,
+    int? MaxLength = null);
+
 public sealed record QuestionUpsertDto(
     string QuestionType,
     bool AllowMultiple,
@@ -17,7 +24,8 @@ public sealed record QuestionUpsertDto(
     byte? DifficultyCode,
     decimal DefaultPoints,
     IReadOnlyList<string>? Tags,
-    IReadOnlyList<QuestionOptionUpsertDto>? Options);
+    IReadOnlyList<QuestionOptionUpsertDto>? Options,
+    QuestionSettingsDto? Settings = null);
 
 public sealed record QuestionOptionUpsertDto(
     Guid? Id,
@@ -41,7 +49,8 @@ public sealed record QuestionResponseDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     IReadOnlyList<string> Tags,
-    IReadOnlyList<QuestionOptionDto> Options);
+    IReadOnlyList<QuestionOptionDto> Options,
+    QuestionSettingsDto? Settings = null);
 
 public sealed record QuestionListResponseDto(
     IReadOnlyList<QuestionResponseDto> Items,
@@ -75,7 +84,8 @@ public sealed record ImportRowErrorDto(
 public sealed record QuizExceptionUpsertDto(
     ushort? ExtraMinutes,
     ushort? ExtraAttempts,
-    DateTimeOffset? ExtendedCloseAt);
+    DateTimeOffset? ExtendedCloseAt,
+    string? Reason = null);
 
 public sealed record ChapterQuizSummaryDto(
     Guid BlockId,

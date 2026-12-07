@@ -1,4 +1,5 @@
 using BrainMemo.Course.Contracts;
+using BrainMemo.Identity.Contracts;
 using BrainMemo.Moderation.Application.Abstractions;
 using BrainMemo.Moderation.Application.DTOs;
 using BrainMemo.SharedKernel.Results;
@@ -12,7 +13,8 @@ public sealed record GetModerationDashboardQuery : IRequest<Result<ModerationDas
 public sealed class GetModerationDashboardQueryHandler(
     IModerationRepository repository,
     IClock clock,
-    ICourseContract? courseContract = null) : IRequestHandler<GetModerationDashboardQuery, Result<ModerationDashboardDto>>
+    ICourseContract? courseContract = null,
+    IIdentityContract? identityContract = null) : IRequestHandler<GetModerationDashboardQuery, Result<ModerationDashboardDto>>
 {
     public async Task<Result<ModerationDashboardDto>> Handle(GetModerationDashboardQuery query, CancellationToken ct)
     {
@@ -29,10 +31,39 @@ public sealed class GetModerationDashboardQueryHandler(
             }
         }
 
+        IReadOnlyList<object> lockedUsers = stats.LockedUsers;
+        int lockedUsersCount = stats.LockedUsersCount;
+        if (identityContract != null)
+        {
+            Result<LockedUsersOverviewDto> lockedOverview = await identityContract
+                .GetLockedUsersOverview(10, ct)
+                .ConfigureAwait(false);
+            if (lockedOverview.IsSuccess)
+            {
+                lockedUsersCount = lockedOverview.Value.TotalLockedCount;
+                lockedUsers = lockedOverview.Value.RecentLockedUsers
+                    .Select(u => (object)new
+                    {
+                        id = u.UserId,
+                        targetId = u.UserId,
+                        subjectUserId = u.UserId,
+                        email = u.Email,
+                        type = u.AccountStatus,
+                        reason = u.LockReason,
+                        appliedAt = u.LockedAt,
+                        expiresAt = u.LockedUntil,
+                    })
+                    .ToList();
+            }
+        }
+
         return Result.Success(stats with
         {
             PendingCourseReviews = pendingReviews,
             PendingCourseReviewsCount = pendingReviews,
+            PendingAiFlagsCount = 0,
+            LockedUsers = lockedUsers,
+            LockedUsersCount = lockedUsersCount,
         });
     }
 }

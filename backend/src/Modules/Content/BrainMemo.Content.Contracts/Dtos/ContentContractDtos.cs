@@ -50,13 +50,17 @@ public sealed record QuizDefinitionDto(
     int? TimeLimitMinutes,
     int? MaxAttempts,
     bool ShuffleQuestions,
-    bool ShuffleOptions);
+    bool ShuffleOptions,
+    bool AllowReview = true);
 
 public sealed record QuizExceptionDto(
     Guid UserId,
     int? ExtraMinutes,
     int? ExtraAttempts,
-    DateTimeOffset? ExtendedCloseAt);
+    DateTimeOffset? ExtendedCloseAt,
+    string? Reason = null,
+    string? UserFullName = null,
+    string? UserEmail = null);
 
 public sealed record DrawnQuizDto(
     Guid QuizBlockId,
@@ -196,7 +200,9 @@ public sealed record QuizConfigDto(
     bool HasPassword,
     IReadOnlyList<QuizQuestionItemDto>? Questions,
     IReadOnlyList<QuizRandomRuleDto>? RandomRules,
-    IReadOnlyList<QuizPrerequisiteDto>? Prerequisites);
+    IReadOnlyList<QuizPrerequisiteDto>? Prerequisites,
+    bool AllowReview = true,
+    bool ClearPassword = false);
 
 public sealed record QuizQuestionItemDto(
     Guid QuestionId,

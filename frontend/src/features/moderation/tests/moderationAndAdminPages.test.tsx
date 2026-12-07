@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, describe, expect, it } from 'vitest';
 import { clearAccessToken, setAccessToken } from '@/shared/api';
@@ -7,6 +8,7 @@ import { AppProviders } from '@/app/providers';
 import { createAppQueryClient } from '@/app/queryClient';
 import { appRoutes } from '@/app/router';
 import { setMockPersonaCookie } from '../../../../mocks/handlers';
+import { server } from '../../../../mocks/server';
 import { ReportModal } from '../components/ReportModal';
 
 function renderAppAt(initialPath: string) {
@@ -127,6 +129,45 @@ describe('S10 Moderation & Admin Portal (SCR-MOD-01..06 + SCR-ADM-01, 02)', () =
 
       expect(screen.getByText(/Áp dụng chế tài trực tiếp/i)).toBeInTheDocument();
     });
+
+    it('renders backend SanctionDto shape using sanctionType and isActive without throwing', async () => {
+      setMockPersonaCookie('admin');
+      setAccessToken('mock-access-token-admin');
+      server.use(
+        http.get('*/api/v1/admin/sanctions', () =>
+          HttpResponse.json({
+            items: [
+              {
+                id: '019c1234-5678-7000-8000-000000000001',
+                reportId: null,
+                sanctionType: 'ACCOUNTLOCKTEMPORARY',
+                targetType: 'USER',
+                targetId: '019c1234-5678-7000-8000-000000000099',
+                subjectUserId: '019c1234-5678-7000-8000-000000000099',
+                reason: 'Khóa do vi phạm nội quy test API thực tế',
+                appliedByUserId: '019c1234-5678-7000-8000-000000000000',
+                appliedAt: '2026-12-07T04:00:00Z',
+                expiresAt: '2026-12-10T04:00:00Z',
+                liftedAt: null,
+                liftedByUserId: null,
+                liftReason: null,
+                liftKind: null,
+                isActive: true,
+              },
+            ],
+            meta: { page: 1, pageSize: 15, total: 1, totalPages: 1 },
+          }),
+        ),
+      );
+
+      renderAppAt('/admin/sanctions');
+
+      await waitFor(() => {
+        expect(screen.getByText('ACCOUNT_LOCK_TEMPORARY')).toBeInTheDocument();
+      });
+      expect(screen.getByText(/Khóa do vi phạm nội quy test API thực tế/i)).toBeInTheDocument();
+      expect(screen.getByText('Đang hiệu lực')).toBeInTheDocument();
+    });
   });
 
   describe('SCR-MOD-06: Admin Audit Logs (/admin/audit-logs)', () => {
@@ -165,6 +206,14 @@ describe('S10 Moderation & Admin Portal (SCR-MOD-01..06 + SCR-ADM-01, 02)', () =
 
       expect(screen.getAllByText('ADMIN').length).toBeGreaterThanOrEqual(1);
       expect(screen.getByText('spammer@example.com')).toBeInTheDocument();
+
+      // Open the action menu for the locked user and trigger Unlock modal
+      const actionButtons = screen.getAllByRole('button', { name: 'Thao tác người dùng' });
+      const lastActionBtn = actionButtons[actionButtons.length - 1];
+      expect(lastActionBtn).toBeDefined();
+      fireEvent.click(lastActionBtn!);
+      expect(await screen.findByText('Mở khóa tài khoản')).toBeInTheDocument();
+      expect(screen.queryByText('hoanganh.nguyen@brainmemo.edu.vn')).not.toBeInTheDocument();
     });
   });
 
@@ -198,6 +247,7 @@ describe('S10 Moderation & Admin Portal (SCR-MOD-01..06 + SCR-ADM-01, 02)', () =
       expect(screen.getByText('Báo cáo chờ xử lý')).toBeInTheDocument();
       expect(screen.getByText('Khóa học chờ duyệt xuất bản')).toBeInTheDocument();
       expect(screen.getByText('Tài khoản bị khóa')).toBeInTheDocument();
+      expect(screen.queryByText('Cờ AI chờ xử lý')).not.toBeInTheDocument();
     });
   });
 });

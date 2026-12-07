@@ -170,9 +170,12 @@ public sealed class ApplySanctionCommandHandler(
             utcNow,
             sanctionId,
             subjectUserId,
-            sanctionType.ToString().ToUpperInvariant(),
+            sanctionType.ToCanonicalCode(),
             req.Reason,
-            req.ExpiresAt);
+            req.ExpiresAt,
+            targetType.ToCanonicalCode(),
+            req.TargetId,
+            objectLabel);
 
         await eventBus.Publish(appliedEvent, ct).ConfigureAwait(false);
 

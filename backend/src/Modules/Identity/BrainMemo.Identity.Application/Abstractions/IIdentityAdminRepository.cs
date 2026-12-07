@@ -13,6 +13,15 @@ public interface IIdentityAdminRepository
         string? status,
         CancellationToken ct = default);
 
+    Task<AdminUserListResponse> ListUsersAsync(
+        int page,
+        int pageSize,
+        string? search,
+        string? status,
+        string? role,
+        CancellationToken ct = default)
+        => ListUsersAsync(page, pageSize, search, status, ct);
+
     Task<User?> FindUserByIdAsync(Guid userId, CancellationToken ct = default);
 
     Task<bool> IsUserAdminAsync(Guid userId, CancellationToken ct = default);
