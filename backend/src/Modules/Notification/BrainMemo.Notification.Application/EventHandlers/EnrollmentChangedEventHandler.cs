@@ -82,7 +82,7 @@ public sealed class EnrollmentChangedEventHandler(
 
         return action switch
         {
-            "INVITED" => (@event.UserId, NotificationType.EnrollmentInviteJoin),
+            "INVITED" or "INVITE_SENT" => (@event.UserId, NotificationType.EnrollmentInviteJoin),
             "REQUEST_CREATED" => (@event.OwnerUserId, NotificationType.Enrollment),
             "APPROVED" => (@event.UserId, NotificationType.Enrollment),
             "REJECTED" => (@event.UserId, NotificationType.Enrollment),

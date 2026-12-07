@@ -2547,6 +2547,7 @@ export interface components {
             ratingCount?: number;
             nominationCount?: number;
             progressPercent?: number | null;
+            chapterCount?: number;
         };
         CourseStats: {
             activeLearners?: number;

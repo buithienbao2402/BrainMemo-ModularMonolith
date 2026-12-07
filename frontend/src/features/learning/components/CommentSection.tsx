@@ -37,6 +37,7 @@ interface CommentSectionProps {
   courseId: string;
   chapterId?: string;
   isOwner?: boolean;
+  forceQaMode?: boolean;
 }
 
 function formatRelativeTime(isoString: string): string {
@@ -59,6 +60,7 @@ export function CommentSection({
   courseId,
   chapterId,
   isOwner = false,
+  forceQaMode = false,
 }: CommentSectionProps) {
   const { user } = useAuth();
   const { pushToast } = useToast();
@@ -90,7 +92,7 @@ export function CommentSection({
   const { mutateAsync: resolveComment } = useResolveCommentMutation(courseId);
   const { mutateAsync: unresolveComment } = useUnresolveCommentMutation(courseId);
 
-  const isQaMode = Boolean(chapterId);
+  const isQaMode = Boolean(chapterId) || forceQaMode;
   const rawComments = data?.items || [];
   const comments = isQaMode ? rawComments : rawComments.filter((c) => !c.chapterId);
   const currentUserId = user?.id;
@@ -312,7 +314,7 @@ export function CommentSection({
           </div>
         ) : comments.length === 0 ? (
           <EmptyState
-            title="Chưa có bình luận nào"
+            title={isQaMode ? 'Chưa có câu hỏi nào' : 'Chưa có bình luận nào'}
             description={
               isQaMode
                 ? 'Hãy là người đầu tiên đặt câu hỏi hoặc chia sẻ cảm nhận về bài học này!'

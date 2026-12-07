@@ -858,7 +858,7 @@ export function CourseDetailPage() {
             }`}
           >
             <MessageSquare className="h-4 w-4" />
-            <span>Bình luận</span>
+            <span>Hỏi đáp &amp; Thảo luận</span>
             <span className="text-xs px-2 py-0.5 rounded-full bg-secondary/80 text-muted-foreground font-mono">
               {totalCommentsCount}
             </span>
@@ -1379,10 +1379,10 @@ export function CourseDetailPage() {
         </section>
       )}
 
-      {/* 5. Tab 3 Content: Bình luận */}
+      {/* 5. Tab 3 Content: Hỏi đáp & Thảo luận */}
       {activeTab === 'comments' && courseId && (
-        <section aria-label="Bình luận khóa học">
-          <CommentSection courseId={courseId} isOwner={Boolean(isOwner)} />
+        <section aria-label="Hỏi đáp và thảo luận">
+          <CommentSection courseId={courseId} isOwner={Boolean(isOwner)} forceQaMode />
         </section>
       )}
 

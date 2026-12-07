@@ -1,5 +1,6 @@
 using BrainMemo.BuildingBlocks.Abstractions.Cqrs;
 using BrainMemo.BuildingBlocks.Abstractions.Storage;
+using BrainMemo.Content.Contracts;
 using BrainMemo.Course.Application.Abstractions;
 using BrainMemo.Course.Application.Common;
 using BrainMemo.Course.Contracts.Dtos;
@@ -16,7 +17,8 @@ public sealed class ListMyCoursesQueryHandler(
     ICourseRepository courseRepository,
     IProfileContract? profileContract,
     IFileStorage? fileStorage = null,
-    ILogger<ListMyCoursesQueryHandler>? logger = null) : IQueryHandler<ListMyCoursesQuery, PagedResult<CourseCardDto>>
+    ILogger<ListMyCoursesQueryHandler>? logger = null,
+    IContentContract? contentContract = null) : IQueryHandler<ListMyCoursesQuery, PagedResult<CourseCardDto>>
 {
     private static readonly TimeSpan CoverUrlTtl = TimeSpan.FromMinutes(15);
 
@@ -62,6 +64,15 @@ public sealed class ListMyCoursesQueryHandler(
 
             int learnerCount = await courseRepository.GetLearnerCountAsync(c.Id, cancellationToken).ConfigureAwait(false);
             int nominationCount = await courseRepository.GetNominationCountAsync(c.Id, cancellationToken).ConfigureAwait(false);
+            int chapterCount = 0;
+            if (contentContract != null)
+            {
+                Result<int> chaptersResult = contentContract.CountPublishedChapters(c.Id);
+                if (chaptersResult.IsSuccess)
+                {
+                    chapterCount = chaptersResult.Value;
+                }
+            }
 
             cards.Add(new CourseCardDto(
                 Id: c.Id,
@@ -76,7 +87,8 @@ public sealed class ListMyCoursesQueryHandler(
                 RatingCount: 0,
                 NominationCount: nominationCount,
                 ProgressPercent: null,
-                PublishStatus: c.PublishStatus.ToApiString()));
+                PublishStatus: c.PublishStatus.ToApiString(),
+                ChapterCount: chapterCount));
         }
 
         PagedResult<CourseCardDto> result = new(

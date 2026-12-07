@@ -67,7 +67,7 @@ public sealed class Course : AggregateRoot
     public bool IsPublished => PublishStatus == CoursePublishStatus.Published;
 
     public bool IsEligible() =>
-        !IsDeleted && !IsHidden && PublishStatus == CoursePublishStatus.Published && AccessMode == CourseAccessMode.Public;
+        !IsDeleted && !IsHidden && PublishStatus == CoursePublishStatus.Published && AccessMode != CourseAccessMode.OnlyMe;
 
     public static Result<Course> Create(
         Guid id,
