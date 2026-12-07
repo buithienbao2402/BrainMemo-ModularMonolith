@@ -29,7 +29,7 @@ export function BlockRenderer({
   courseId,
   block,
   canSaveProgress,
-  blockIndex,
+  blockIndex: _blockIndex,
 }: BlockRendererProps) {
   const { mutateAsync: completeBlock } = useCompleteBlockMutation(courseId);
   const { mutateAsync: answerPractice, isPending: isAnswering } = useAnswerPracticeQuestionMutation(
@@ -43,8 +43,10 @@ export function BlockRenderer({
   const [isCardFlipped, setIsCardFlipped] = useState(false);
 
   // QUESTION state
-  const question = block.question;
-  const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
+  const question = block.question as any;
+  const [selectedOptionIds, setSelectedOptionIds] = useState<string[]>([]);
+  const [textAnswer, setTextAnswer] = useState('');
+  const [matches, setMatches] = useState<Record<string, string>>({});
   const [answerResult, setAnswerResult] = useState<{
     isCorrect?: boolean | null;
     explanation?: string | null;
@@ -64,11 +66,32 @@ export function BlockRenderer({
     setCurrentCardIndex((prev) => (prev - 1 + flashcards.length) % (flashcards.length || 1));
   };
 
+  const rawQType = (question?.questionType || '').replace(/_/g, '').toUpperCase();
+  const qType =
+    rawQType === 'SINGLECHOICE' || rawQType === 'MULTIPLESELECT' || rawQType === 'MULTIPLECHOICE'
+      ? 'MULTIPLE_CHOICE'
+      : rawQType === 'TRUEFALSE'
+        ? 'TRUE_FALSE'
+        : rawQType === 'FILLBLANK'
+          ? 'FILL_BLANK'
+          : rawQType === 'SHORTESSAY'
+            ? 'SHORT_ESSAY'
+            : (question?.questionType || '').toUpperCase();
+  const isPracticeReadyToSubmit =
+    qType === 'FILL_BLANK' || qType === 'SHORT_ESSAY' || qType === 'ESSAY'
+      ? textAnswer.trim().length > 0
+      : qType === 'MATCHING'
+        ? (question?.options?.length ?? 0) > 0 &&
+          (question?.options ?? []).every((o: any) => Boolean(matches[o.id]))
+        : selectedOptionIds.length > 0;
+
   const handleCheckQuestionAnswer = async () => {
-    if (!selectedOptionId) return;
+    if (!isPracticeReadyToSubmit) return;
     try {
       const res = await answerPractice({
-        selectedOptionIds: [selectedOptionId],
+        selectedOptionIds: selectedOptionIds.length > 0 ? selectedOptionIds : undefined,
+        textAnswer: textAnswer.trim() ? textAnswer : undefined,
+        matches: Object.keys(matches).length > 0 ? matches : undefined,
       });
       setAnswerResult(res);
       if (canSaveProgress && res.isCorrect) {
@@ -79,7 +102,6 @@ export function BlockRenderer({
     }
   };
 
-  const displayIndex = typeof blockIndex === 'number' ? blockIndex + 1 : block.position;
   const normalizedType = (block.blockType || '').replace(/_/g, '').toUpperCase();
   const isRichText = normalizedType === 'RICHTEXT' || normalizedType === 'RICH_TEXT';
 
@@ -107,7 +129,6 @@ export function BlockRenderer({
             <CheckCircle2 className="h-4 w-4 fill-emerald-500/20 text-emerald-500" />
           </div>
           <h3 className="tracking-tight">
-            {displayIndex ? `${displayIndex}. ` : ''}
             {block.title}
           </h3>
         </div>
@@ -304,41 +325,142 @@ export function BlockRenderer({
           </div>
 
           <p className="font-bold text-sm sm:text-base text-foreground leading-snug">
-            {question.stem}
+            {qType === 'FILL_BLANK'
+              ? String(question.stem || '').replace(/\{\{[^}]+\}\}/g, '______')
+              : question.stem}
           </p>
 
-          {/* Options list with custom radio styling */}
-          {question.options && question.options.length > 0 && (
-            <div className="space-y-2.5 pt-1">
-              {question.options.map((opt, optIdx) => {
-                const isSelected = selectedOptionId === opt.id;
-                const letterPrefix = String.fromCharCode(65 + optIdx);
-                return (
-                  <div
-                    key={opt.id}
-                    onClick={() => setSelectedOptionId(opt.id)}
-                    className={`flex items-center gap-3 p-3.5 rounded-xl border text-xs sm:text-sm transition-all cursor-pointer select-none ${
-                      isSelected
-                        ? 'border-primary bg-primary/10 font-semibold text-foreground shadow-xs'
-                        : 'border-border/70 hover:bg-muted/40 text-foreground/90'
-                    }`}
-                  >
+          {/* Options / Answer Inputs by Type */}
+          {(qType === 'MULTIPLE_CHOICE' || qType === 'TRUE_FALSE' || !qType) &&
+            question.options &&
+            question.options.length > 0 && (
+              <div className="space-y-2.5 pt-1">
+                {question.options.map((opt: any, optIdx: number) => {
+                  const isMulti = Boolean(question.allowMultiple);
+                  const isSelected = selectedOptionIds.includes(opt.id);
+                  const letterPrefix = String.fromCharCode(65 + optIdx);
+                  return (
                     <div
-                      className={`h-5 w-5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+                      key={opt.id}
+                      onClick={() => {
+                        if (isMulti) {
+                          setSelectedOptionIds((prev) =>
+                            prev.includes(opt.id)
+                              ? prev.filter((id) => id !== opt.id)
+                              : [...prev, opt.id]
+                          );
+                        } else {
+                          setSelectedOptionIds([opt.id]);
+                        }
+                      }}
+                      className={`flex items-center gap-3 p-3.5 rounded-xl border text-xs sm:text-sm transition-all cursor-pointer select-none ${
                         isSelected
-                          ? 'border-primary bg-primary text-primary-foreground'
-                          : 'border-muted-foreground/60'
+                          ? 'border-primary bg-primary/10 font-semibold text-foreground shadow-xs'
+                          : 'border-border/70 hover:bg-muted/40 text-foreground/90'
                       }`}
                     >
-                      {isSelected && <div className="h-2 w-2 rounded-full bg-white" />}
+                      <div
+                        className={`h-5 w-5 ${isMulti ? 'rounded-md' : 'rounded-full'} border flex items-center justify-center shrink-0 transition-colors ${
+                          isSelected
+                            ? 'border-primary bg-primary text-primary-foreground'
+                            : 'border-muted-foreground/60'
+                        }`}
+                      >
+                        {isSelected && (
+                          isMulti ? (
+                            <span className="text-[10px] font-bold">✓</span>
+                          ) : (
+                            <div className="h-2 w-2 rounded-full bg-white" />
+                          )
+                        )}
+                      </div>
+                      <span className="font-bold text-muted-foreground mr-1">
+                        {letterPrefix}.
+                      </span>
+                      <span className="flex-1">{opt.content}</span>
                     </div>
-                    <span className="font-bold text-muted-foreground mr-1">
-                      {letterPrefix}.
-                    </span>
-                    <span className="flex-1">{opt.content}</span>
-                  </div>
+                  );
+                })}
+              </div>
+            )}
+
+          {qType === 'FILL_BLANK' && (
+            <div className="space-y-2.5 pt-1">
+              {(question.options?.length ? question.options : [{ id: 'b-1', blankNo: 1 }]).map(
+                (opt: any, bIdx: number) => {
+                  const parts = textAnswer.split(';');
+                  const val = parts[bIdx] ?? '';
+                  return (
+                    <div key={opt.id || bIdx} className="flex items-center gap-3">
+                      <span className="text-xs font-semibold text-muted-foreground w-20 shrink-0">
+                        Chỗ trống {opt.blankNo ?? bIdx + 1}:
+                      </span>
+                      <input
+                        type="text"
+                        value={val}
+                        onChange={(e) => {
+                          const nextParts = [...parts];
+                          while (nextParts.length <= bIdx) nextParts.push('');
+                          nextParts[bIdx] = e.target.value.replace(/;/g, ' ');
+                          setTextAnswer(nextParts.join(';'));
+                        }}
+                        placeholder="Nhập câu trả lời..."
+                        className="flex-1 h-9 rounded-lg border border-border bg-background px-3 text-xs sm:text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+                      />
+                    </div>
+                  );
+                }
+              )}
+            </div>
+          )}
+
+          {qType === 'MATCHING' && question.options && (
+            <div className="space-y-2.5 pt-1">
+              {(() => {
+                const rightOptions = Array.from(
+                  new Set([
+                    ...question.options
+                      .map((o: any) => o.matchContent)
+                      .filter((v: any) => Boolean(v && String(v).trim())),
+                    ...((question.distractors as string[] | undefined) ?? []).filter((v) =>
+                      Boolean(v && v.trim())
+                    ),
+                  ])
                 );
-              })}
+                return question.options.map((opt: any, idx: number) => (
+                  <div key={opt.id} className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
+                    <div className="rounded-lg border border-border bg-background px-3 py-2 text-xs sm:text-sm font-medium">
+                      {idx + 1}. {opt.content}
+                    </div>
+                    <select
+                      value={matches[opt.id] ?? ''}
+                      onChange={(e) =>
+                        setMatches((prev) => ({ ...prev, [opt.id]: e.target.value }))
+                      }
+                      className="h-9 rounded-lg border border-border bg-background px-3 text-xs sm:text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+                    >
+                      <option value="">-- Chọn đáp án ghép cặp --</option>
+                      {rightOptions.map((r: string, rIdx: number) => (
+                        <option key={rIdx} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ));
+              })()}
+            </div>
+          )}
+
+          {(qType === 'SHORT_ESSAY' || qType === 'ESSAY') && (
+            <div className="pt-1">
+              <textarea
+                rows={qType === 'ESSAY' ? 4 : 2}
+                value={textAnswer}
+                onChange={(e) => setTextAnswer(e.target.value)}
+                placeholder="Nhập câu trả lời của bạn..."
+                className="w-full rounded-xl border border-border bg-background p-3 text-xs sm:text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+              />
             </div>
           )}
 
@@ -348,7 +470,7 @@ export function BlockRenderer({
               type="button"
               size="sm"
               onClick={handleCheckQuestionAnswer}
-              disabled={isAnswering || !selectedOptionId}
+              disabled={isAnswering || !isPracticeReadyToSubmit}
               className="bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold px-5 py-2.5 rounded-xl shadow-xs"
             >
               {isAnswering ? 'Đang chấm...' : 'Kiểm tra đáp án'}
@@ -391,8 +513,14 @@ export function BlockRenderer({
             description={block.body}
             timeLimitMinutes={(block.quizSummary as any)?.timeLimitMinutes}
             maxAttempts={(block.quizSummary as any)?.maxAttempts}
-            passScorePercent={(block.quizSummary as any)?.passScorePercent}
+            passScorePercent={
+              (block.quizSummary as any)?.passScore ??
+              (block.quizSummary as any)?.passScorePercent
+            }
             hasPassword={(block.quizSummary as any)?.hasPassword}
+            questionCount={(block.quizSummary as any)?.questionCount}
+            openAt={(block.quizSummary as any)?.openAt}
+            closeAt={(block.quizSummary as any)?.closeAt}
           />
         </div>
       )}

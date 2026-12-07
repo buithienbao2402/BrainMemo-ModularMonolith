@@ -76,7 +76,7 @@ public sealed class LearningController(ISender sender) : ControllerBase
         CancellationToken ct)
     {
         Guid? userId = TryGetCurrentUserId(out Guid id) ? id : null;
-        AnswerPayload payload = new(request.SelectedOptionIds, request.TextAnswer, null);
+        AnswerPayload payload = new(request.SelectedOptionIds, request.TextAnswer, request.Matches);
         AnswerPracticeQuestionCommand command = new(courseId, blockId, userId, payload);
         Result<PracticeAnswerResultDto> result = await sender.Send(command, ct).ConfigureAwait(false);
 

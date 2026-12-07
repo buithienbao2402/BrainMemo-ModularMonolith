@@ -46,7 +46,8 @@ describe('T-S7-FE-02: Quiz Player Suite (SCR-LRN-02, 03, 04)', () => {
     await waitFor(() => {
       expect(screen.getByText('Lịch sử làm bài (1)')).toBeInTheDocument();
     });
-    expect(screen.getByText(/8.5 \/ 10.0/i)).toBeInTheDocument();
+    expect(screen.getByText('Điểm hiện tại')).toBeInTheDocument();
+    expect(screen.getAllByText(/8\.5 \/ 10\.0/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Làm lại bài thi (Lần 2)')).toBeInTheDocument();
   });
 
@@ -82,32 +83,35 @@ describe('T-S7-FE-02: Quiz Player Suite (SCR-LRN-02, 03, 04)', () => {
     await waitFor(() => {
       expect(screen.getByText('Thủ đô của Việt Nam là gì?')).toBeInTheDocument();
     });
-    expect(screen.getByText('Câu 1')).toBeInTheDocument();
-    expect(screen.getByText(/5 điểm/i)).toBeInTheDocument();
+    expect(screen.getByText(/Câu 1 \/ 2/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/5 điểm/i).length).toBeGreaterThanOrEqual(1);
 
     // Select option A (Hà Nội)
     const optionHanoi = screen.getByText('Hà Nội');
     await user.click(optionHanoi);
 
     // Flag question
-    const flagBtn = screen.getByRole('button', { name: /Gắn cờ xem lại/i });
-    await user.click(flagBtn);
+    const flagBtns = screen.getAllByRole('button', { name: /Gắn cờ/i });
+    await user.click(flagBtns[0]!);
     expect(screen.getByRole('button', { name: /Đã gắn cờ/i })).toBeInTheDocument();
 
-    // Next question (Câu sau)
-    const nextBtn = screen.getByRole('button', { name: /Câu sau/i });
-    await user.click(nextBtn);
-
+    // Both questions are visible in the single-page exam layout
     expect(screen.getByText('HTML là một ngôn ngữ lập trình.')).toBeInTheDocument();
-    expect(screen.getByText('Câu 2')).toBeInTheDocument();
+    expect(screen.getByText(/Câu 2 \/ 2/i)).toBeInTheDocument();
 
-    // Click submit button while Câu 2 is unanswered -> shows incomplete warning modal
+    // Floating timer hide/show toggle
+    await user.click(screen.getByRole('button', { name: /Ẩn thời gian còn lại/i }));
+    expect(screen.getByRole('button', { name: /Hiện thời gian còn lại/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Hiện thời gian còn lại/i }));
+    expect(screen.getByText('Thời gian còn lại')).toBeInTheDocument();
+
+    // Click submit button while Câu 2 is unanswered -> shows Modal 1 (Nộp bài kiểm tra?)
     const submitBtn = screen.getByRole('button', { name: /Nộp bài thi/i });
     await user.click(submitBtn);
 
-    expect(screen.getByText('Cảnh báo: Còn câu hỏi chưa trả lời')).toBeInTheDocument();
-    expect(screen.getByText(/Bạn còn/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Vẫn muốn nộp bài/i })).toBeInTheDocument();
+    expect(screen.getByText('Nộp bài kiểm tra?')).toBeInTheDocument();
+    expect(screen.getByText(/Còn 1 câu chưa trả lời/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Nộp bài ngay/i })).toBeInTheDocument();
   });
 
   it('QuizResultPage: renders score, pass banner, and detailed review', async () => {

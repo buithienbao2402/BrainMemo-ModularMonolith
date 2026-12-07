@@ -506,31 +506,19 @@ export function CourseDetailPage() {
         className="rounded-2xl border border-border/60 bg-card p-6 lg:p-8 shadow-sm dark:bg-[#13141f] dark:border-[#26283b]"
       >
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-          {/* Left Column: 16:9 Thumbnail without video preview button */}
-          <div className="lg:col-span-5">
-            <div className="relative aspect-video w-full rounded-xl overflow-hidden border border-border/50 bg-black/40 shadow-inner group">
+          {/* Left Column: Portrait Cover Image */}
+          <div className="lg:col-span-4">
+            <div className="relative aspect-[3/4] w-full max-w-[340px] mx-auto lg:mx-0 rounded-2xl overflow-hidden border border-border/50 bg-muted/30 shadow-md group">
               <img
                 src={course.coverUrl || defaultCourseCover}
                 alt={courseTitle}
-                className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                className="h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-black/40" />
-
-              {/* Top-left: "Chi tiết khóa học" badge */}
-              <div className="absolute top-3.5 left-3.5 flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/10 text-white text-[11px] font-semibold shadow-sm">
-                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span>Chi tiết khóa học</span>
-              </div>
-
-              {/* Bottom-right: Watermark */}
-              <div className="absolute bottom-3.5 right-3.5 text-[10px] font-mono tracking-wider text-white/60 select-none">
-                BrainMemo LMS
-              </div>
             </div>
           </div>
 
           {/* Right Column: Title, Author, Badges, Metrics & CTA */}
-          <div className="lg:col-span-7 space-y-4">
+          <div className="lg:col-span-8 space-y-4">
             {/* Title */}
             <h1 className="font-serif text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-foreground leading-tight">
               {courseTitle}

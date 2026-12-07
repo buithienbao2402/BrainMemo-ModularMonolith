@@ -51,7 +51,11 @@ public sealed record QuizDefinitionDto(
     int? MaxAttempts,
     bool ShuffleQuestions,
     bool ShuffleOptions,
-    bool AllowReview = true);
+    bool AllowReview = true,
+    int QuestionCount = 0,
+    DateTimeOffset? OpenAt = null,
+    DateTimeOffset? CloseAt = null,
+    string? Title = null);
 
 public sealed record QuizExceptionDto(
     Guid UserId,
@@ -95,12 +99,17 @@ public sealed record PracticeQuestionDto(
     Guid QuestionId,
     string QuestionType,
     string Stem,
-    IReadOnlyList<PracticeOptionDto> Options);
+    IReadOnlyList<PracticeOptionDto> Options,
+    bool AllowMultiple = false,
+    decimal DefaultPoints = 1m,
+    IReadOnlyList<string>? Distractors = null);
 
 public sealed record PracticeOptionDto(
     Guid Id,
     int Position,
-    string Content);
+    string Content,
+    string? MatchContent = null,
+    int? BlankNo = null);
 
 public sealed record PracticeResultDto(
     bool IsCorrect,

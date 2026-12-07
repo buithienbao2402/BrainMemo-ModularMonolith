@@ -93,6 +93,22 @@ export const appRoutes: RouteObject[] = [
         element: <LearningPlayerPage />,
       },
       {
+        path: '/courses/:courseId/quiz-attempts/:attemptId',
+        element: (
+          <RequireAuth>
+            <QuizPlayerPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: '/quiz-attempts/:attemptId',
+        element: (
+          <RequireAuth>
+            <QuizPlayerPage />
+          </RequireAuth>
+        ),
+      },
+      {
         element: <PublicLayout />,
         children: [
           { path: '/', element: <DiscoveryHomePage /> },
@@ -104,14 +120,6 @@ export const appRoutes: RouteObject[] = [
           {
             path: '/courses/:courseId',
             element: <CourseDetailPage />,
-          },
-          {
-            path: '/courses/:courseId/quiz-attempts/:attemptId',
-            element: (
-              <RequireAuth>
-                <QuizPlayerPage />
-              </RequireAuth>
-            ),
           },
           {
             path: '/courses/:courseId/quiz-attempts/:attemptId/result',
@@ -134,14 +142,6 @@ export const appRoutes: RouteObject[] = [
             element: (
               <RequireAuth>
                 <LearnerGradebookPage />
-              </RequireAuth>
-            ),
-          },
-          {
-            path: '/quiz-attempts/:attemptId',
-            element: (
-              <RequireAuth>
-                <QuizPlayerPage />
               </RequireAuth>
             ),
           },
