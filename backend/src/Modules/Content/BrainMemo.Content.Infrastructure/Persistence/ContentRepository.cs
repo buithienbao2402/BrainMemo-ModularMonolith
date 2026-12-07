@@ -89,12 +89,40 @@ public class ContentRepository(ContentDbContext dbContext) : IContentRepository
             .Where(b => b.ChapterId == chapterId)
             .ToListAsync(ct);
 
-        if (existingBlocks.Count > 0)
+        var incomingById = blocks.ToDictionary(b => b.Id);
+        var toRemove = existingBlocks.Where(eb => !incomingById.ContainsKey(eb.Id)).ToList();
+        if (toRemove.Count > 0)
         {
-            dbContext.Blocks.RemoveRange(existingBlocks);
+            dbContext.Blocks.RemoveRange(toRemove);
         }
 
-        await dbContext.Blocks.AddRangeAsync(blocks, ct);
+        var existingById = existingBlocks.ToDictionary(eb => eb.Id);
+        foreach (var incoming in blocks)
+        {
+            if (existingById.TryGetValue(incoming.Id, out var existing))
+            {
+                if (existing.BlockType != incoming.BlockType)
+                {
+                    dbContext.Blocks.Remove(existing);
+                    await dbContext.Blocks.AddAsync(incoming, ct);
+                }
+                else
+                {
+                    existing.Update(
+                        incoming.Position,
+                        incoming.Title,
+                        incoming.Body,
+                        incoming.ResourceId,
+                        incoming.QuestionId,
+                        incoming.Flashcards,
+                        incoming.AiReviewStatus);
+                }
+            }
+            else
+            {
+                await dbContext.Blocks.AddAsync(incoming, ct);
+            }
+        }
     }
 
     public async Task<IReadOnlyList<PublishedBlock>> GetPublishedBlocksByChapterIdAsync(Guid chapterId, CancellationToken ct = default)
@@ -522,7 +550,8 @@ public class ContentRepository(ContentDbContext dbContext) : IContentRepository
                 config.ResultDisplay,
                 config.ShuffleQuestions,
                 config.ShuffleOptions,
-                config.PasswordHash);
+                config.PasswordHash,
+                config.AllowReview);
         }
 
         var existingQuestions = await dbContext.QuizQuestions.Where(q => q.QuizBlockId == config.BlockId).ToListAsync(ct);

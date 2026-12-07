@@ -67,6 +67,8 @@ public sealed class CreateQuestionCommandHandler(
                 o.IsCorrect))
             .ToList();
 
+        string? settingsJson = QuestionEnumMapper.SerializeSettings(request.Request.Settings);
+
         var question = new Question(
             questionId,
             bank.Id,
@@ -78,7 +80,8 @@ public sealed class CreateQuestionCommandHandler(
             request.Request.DifficultyCode,
             request.Request.DefaultPoints,
             QuestionStatus.Draft,
-            QuestionOrigin.Manual);
+            QuestionOrigin.Manual,
+            settingsJson: settingsJson);
 
         var tags = request.Request.Tags ?? Array.Empty<string>();
 
@@ -108,7 +111,8 @@ public sealed class CreateQuestionCommandHandler(
             question.CreatedAt,
             question.UpdatedAt,
             tags,
-            optionDtos
+            optionDtos,
+            request.Request.Settings
         );
 
         return Result.Success(dto);

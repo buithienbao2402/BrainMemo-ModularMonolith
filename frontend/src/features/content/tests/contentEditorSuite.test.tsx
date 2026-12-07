@@ -279,7 +279,7 @@ describe('Content Editor Suite (T-S3-FE-01)', () => {
 
       await waitFor(() => {
         expect(
-          screen.getByText('Cấu hình bài tập thực hành (Assignment)')
+          screen.getByText('Hạn chót nộp bài')
         ).toBeInTheDocument();
       });
 

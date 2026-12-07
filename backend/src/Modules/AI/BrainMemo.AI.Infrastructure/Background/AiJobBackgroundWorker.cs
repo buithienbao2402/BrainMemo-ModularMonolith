@@ -1,9 +1,12 @@
+using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using BrainMemo.AI.Application.Abstractions;
 using BrainMemo.AI.Domain.Entities;
 using BrainMemo.AI.Domain.Enums;
 using BrainMemo.AI.Infrastructure.Persistence;
 using BrainMemo.BuildingBlocks.Abstractions.Ai;
+using BrainMemo.BuildingBlocks.Abstractions.Settings;
 using BrainMemo.Content.Contracts;
 using BrainMemo.Content.Contracts.Dtos;
 using BrainMemo.SharedKernel.Results;
@@ -23,6 +26,19 @@ public sealed class AiJobBackgroundWorker(
     {
         PropertyNameCaseInsensitive = true
     };
+
+    private static readonly JsonSerializerOptions CamelJsonOpts = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    };
+
+    private sealed class GenerationParamsPayload
+    {
+        public int? Count { get; set; }
+        public string? Difficulty { get; set; }
+        public List<string>? TypeFilter { get; set; }
+        public List<Guid>? SourceChapterIds { get; set; }
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -61,33 +77,53 @@ public sealed class AiJobBackgroundWorker(
         job.MarkRunning();
         await dbContext.SaveChangesAsync(ct);
 
+        Stopwatch sw = Stopwatch.StartNew();
         try
         {
-            string inputText = string.Empty;
-            if (job.SourceKind == AiSourceKind.Chapter)
+            GenerationParamsPayload? parsedParams = null;
+            if (!string.IsNullOrWhiteSpace(job.GenerationParams))
             {
-                if (!job.SourceChapterId.HasValue)
+                try
                 {
-                    job.MarkFailed("Thiếu sourceChapterId.");
-                    await dbContext.SaveChangesAsync(ct);
-                    return;
+                    parsedParams = JsonSerializer.Deserialize<GenerationParamsPayload>(job.GenerationParams, JsonOpts);
                 }
+                catch
+                {
+                    // ignore malformed params
+                }
+            }
 
-                Result<string> chapterTextResult = contentContract.GetChapterTextForAi(job.SourceChapterId.Value, job.UserId);
-                if (chapterTextResult.IsFailure)
+            List<Guid> chapterIds = parsedParams?.SourceChapterIds is { Count: > 0 }
+                ? parsedParams.SourceChapterIds.Distinct().ToList()
+                : (job.SourceChapterId.HasValue ? [job.SourceChapterId.Value] : []);
+
+            StringBuilder contextBuilder = new();
+            foreach (Guid chapId in chapterIds)
+            {
+                Result<string> chapterTextResult = contentContract.GetChapterTextForAi(chapId, job.UserId);
+                if (chapterTextResult.IsSuccess && !string.IsNullOrWhiteSpace(chapterTextResult.Value))
+                {
+                    contextBuilder.AppendLine(chapterTextResult.Value);
+                    contextBuilder.AppendLine();
+                }
+                else if (chapterIds.Count == 1 && string.IsNullOrWhiteSpace(job.SourceText))
                 {
                     job.MarkFailed(chapterTextResult.Error.Message);
                     await dbContext.SaveChangesAsync(ct);
                     return;
                 }
-
-                inputText = chapterTextResult.Value;
             }
-            else
+
+            if (!string.IsNullOrWhiteSpace(job.SourceText))
             {
-                inputText = job.SourceText ?? string.Empty;
+                if (contextBuilder.Length > 0)
+                {
+                    contextBuilder.AppendLine("--- YÊU CẦU BỔ SUNG TỪ GIẢNG VIÊN ---");
+                }
+                contextBuilder.AppendLine(job.SourceText.Trim());
             }
 
+            string inputText = contextBuilder.ToString().Trim();
             if (string.IsNullOrWhiteSpace(inputText))
             {
                 job.MarkFailed("Nội dung đầu vào trống.");
@@ -95,19 +131,31 @@ public sealed class AiJobBackgroundWorker(
                 return;
             }
 
+            IAiRepository aiRepository = scope.ServiceProvider.GetRequiredService<IAiRepository>();
+            SystemSetting? providerSetting = await aiRepository.GetSettingAsync(SystemSettingKeys.AiLlmProvider, ct);
+            string providerKey = (providerSetting?.Value ?? "GEMINI").Trim('"').ToUpperInvariant();
+            string modelName = providerKey switch
+            {
+                "OPENAI" => "GPT-4o",
+                "ANTHROPIC" => "Claude 3.5 Sonnet",
+                _ => "Gemini 2.0 Flash",
+            };
+
             string systemPrompt;
             string userPrompt;
 
             if (job.JobType == AiJobType.Quiz)
             {
-                systemPrompt = "Bạn là chuyên gia khảo thí và tạo câu hỏi trắc nghiệm chất lượng cao. " +
-                    "Hãy tạo câu hỏi trắc nghiệm dựa vào tài liệu. Trả về mảng JSON các câu hỏi, mỗi câu có cấu trúc: " +
-                    "itemNo (số), questionType (chuỗi 'MULTIPLE_CHOICE'), stem (câu hỏi), explanation (giải thích), " +
-                    "defaultPoints (1.0), tags (mảng chuỗi), options (mảng 4 lựa chọn có position, content, isCorrect true/false).";
+                string requestedType = parsedParams?.TypeFilter?.FirstOrDefault() ?? "MULTIPLE_CHOICE";
+                systemPrompt = "Bạn là chuyên gia khảo thí và tạo câu hỏi chất lượng cao. " +
+                    $"Hãy tạo câu hỏi dạng {requestedType} dựa vào tài liệu và yêu cầu. Trả về mảng JSON các câu hỏi, mỗi câu có cấu trúc: " +
+                    "itemNo (số), questionType (chuỗi đúng bằng '" + requestedType + "'), stem (câu hỏi), explanation (giải thích chi tiết), " +
+                    "referenceAnswer (đáp án mẫu nếu là tự luận), defaultPoints (1.0), tags (mảng chuỗi), " +
+                    "options (mảng lựa chọn có position, content, matchContent nếu là MATCHING, blankNo nếu là FILL_BLANK, isCorrect true/false).";
 
-                userPrompt = $"Tạo câu hỏi từ tài liệu sau:\n\n{inputText}\n\nThông số yêu cầu: {job.GenerationParams}";
+                userPrompt = $"Tạo câu hỏi từ tài liệu & yêu cầu sau:\n\n{inputText}\n\nThông số yêu cầu: {job.GenerationParams}";
 
-                LlmResult llmResult = await llmClient.GenerateJson(systemPrompt, userPrompt, TimeSpan.FromSeconds(30), ct);
+                LlmResult llmResult = await llmClient.GenerateJson(systemPrompt, userPrompt, TimeSpan.FromSeconds(45), ct);
                 if (!llmResult.IsSuccess || string.IsNullOrWhiteSpace(llmResult.JsonContent))
                 {
                     job.MarkFailed(llmResult.ErrorMessage ?? "Lỗi gọi LLM sinh câu hỏi.");
@@ -123,7 +171,7 @@ public sealed class AiJobBackgroundWorker(
                     return;
                 }
 
-                Result importResult = contentContract.ImportAiGeneratedQuestions(job.CourseId, job.UserId, job.Id, items);
+                Result<IReadOnlyList<Guid>> importResult = contentContract.ImportAiGeneratedQuestionsWithIds(job.CourseId, job.UserId, job.Id, items);
                 if (importResult.IsFailure)
                 {
                     job.MarkFailed(importResult.Error.Message);
@@ -131,7 +179,23 @@ public sealed class AiJobBackgroundWorker(
                     return;
                 }
 
-                job.MarkCompleted(items.Length);
+                IReadOnlyList<Guid> createdIds = importResult.Value;
+                var enrichedItems = items.Select((item, idx) => new
+                {
+                    questionId = idx < createdIds.Count ? (Guid?)createdIds[idx] : null,
+                    item.ItemNo,
+                    item.QuestionType,
+                    item.Stem,
+                    item.Explanation,
+                    item.ReferenceAnswer,
+                    item.DefaultPoints,
+                    item.Tags,
+                    item.Options,
+                }).ToArray();
+
+                string resultJson = JsonSerializer.Serialize(enrichedItems, CamelJsonOpts);
+                sw.Stop();
+                job.MarkCompleted(items.Length, resultJson, modelName, (int)sw.ElapsedMilliseconds);
                 await dbContext.SaveChangesAsync(ct);
             }
             else
@@ -140,9 +204,9 @@ public sealed class AiJobBackgroundWorker(
                     "Hãy trích xuất các thuật ngữ, khái niệm cốt lõi từ văn bản và tạo bộ flashcard 2 mặt. " +
                     "Trả về mảng JSON các đối tượng gồm front (mặt trước / câu hỏi / thuật ngữ) và back (mặt sau / định nghĩa / câu trả lời).";
 
-                userPrompt = $"Tạo flashcards từ tài liệu sau:\n\n{inputText}\n\nThông số yêu cầu: {job.GenerationParams}";
+                userPrompt = $"Tạo flashcards từ tài liệu & yêu cầu sau:\n\n{inputText}\n\nThông số yêu cầu: {job.GenerationParams}";
 
-                LlmResult llmResult = await llmClient.GenerateJson(systemPrompt, userPrompt, TimeSpan.FromSeconds(30), ct);
+                LlmResult llmResult = await llmClient.GenerateJson(systemPrompt, userPrompt, TimeSpan.FromSeconds(45), ct);
                 if (!llmResult.IsSuccess || string.IsNullOrWhiteSpace(llmResult.JsonContent))
                 {
                     job.MarkFailed(llmResult.ErrorMessage ?? "Lỗi gọi LLM sinh flashcard.");
@@ -158,15 +222,20 @@ public sealed class AiJobBackgroundWorker(
                     return;
                 }
 
-                Result importResult = contentContract.ImportAiGeneratedFlashcards(job.SourceChapterId!.Value, job.UserId, job.Id, cards);
-                if (importResult.IsFailure)
+                if (job.SourceChapterId.HasValue)
                 {
-                    job.MarkFailed(importResult.Error.Message);
-                    await dbContext.SaveChangesAsync(ct);
-                    return;
+                    Result importResult = contentContract.ImportAiGeneratedFlashcards(job.SourceChapterId.Value, job.UserId, job.Id, cards);
+                    if (importResult.IsFailure)
+                    {
+                        job.MarkFailed(importResult.Error.Message);
+                        await dbContext.SaveChangesAsync(ct);
+                        return;
+                    }
                 }
 
-                job.MarkCompleted(cards.Length);
+                string resultJson = JsonSerializer.Serialize(cards, CamelJsonOpts);
+                sw.Stop();
+                job.MarkCompleted(cards.Length, resultJson, modelName, (int)sw.ElapsedMilliseconds);
                 await dbContext.SaveChangesAsync(ct);
             }
         }

@@ -100,7 +100,8 @@ public sealed class ListQuestionsQueryHandler(
                 q.CreatedAt,
                 q.UpdatedAt,
                 tags,
-                optionDtos
+                optionDtos,
+                QuestionEnumMapper.DeserializeSettings(q.SettingsJson)
             );
         }).ToList();
 

@@ -26,6 +26,15 @@ public sealed class UpsertComponentCommandHandler(
 
         if (block == null)
         {
+            var singleRes = contentContract.GetAssessableBlockById(request.CourseId, request.BlockId);
+            if (singleRes.IsSuccess)
+            {
+                block = singleRes.Value;
+            }
+        }
+
+        if (block == null)
+        {
             return Result.Failure<ComponentDto>(Error.NotFound("Khối học này không tồn tại hoặc không phải là thành phần đánh giá."));
         }
 

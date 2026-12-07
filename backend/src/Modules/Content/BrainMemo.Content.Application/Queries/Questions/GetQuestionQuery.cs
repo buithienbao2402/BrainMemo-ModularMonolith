@@ -1,5 +1,6 @@
 using BrainMemo.BuildingBlocks.Abstractions.Cqrs;
 using BrainMemo.Content.Application.Abstractions;
+using BrainMemo.Content.Application.Common;
 using BrainMemo.Content.Application.DTOs;
 using BrainMemo.Content.Contracts.Dtos;
 using BrainMemo.Content.Domain.Entities;
@@ -62,7 +63,7 @@ public sealed class GetQuestionQueryHandler(
 
         var dto = new QuestionResponseDto(
             question.Id,
-            question.QuestionType.ToString().ToUpperInvariant(),
+            question.QuestionType.ToApiString(),
             question.AllowMultiple,
             question.Stem,
             question.Explanation,
@@ -74,7 +75,8 @@ public sealed class GetQuestionQueryHandler(
             question.CreatedAt,
             question.UpdatedAt,
             tags,
-            optionDtos
+            optionDtos,
+            QuestionEnumMapper.DeserializeSettings(question.SettingsJson)
         );
 
         return Result.Success(dto);

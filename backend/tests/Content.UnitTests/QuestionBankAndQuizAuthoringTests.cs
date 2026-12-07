@@ -251,7 +251,7 @@ MultipleChoice,,false,,,,,";
             quizBlockId,
             studentId,
             _ownerId,
-            new QuizExceptionUpsertDto(ExtraMinutes: 30, ExtraAttempts: 2, ExtendedCloseAt: null));
+            new QuizExceptionUpsertDto(ExtraMinutes: 30, ExtraAttempts: 2, ExtendedCloseAt: null, Reason: "Hỗ trợ y tế"));
 
         var upsertResult = await upsertHandler.Handle(upsertCmd, CancellationToken.None);
         Assert.True(upsertResult.IsSuccess);
@@ -264,6 +264,7 @@ MultipleChoice,,false,,,,,";
         Assert.Single(listResult.Value);
         Assert.Equal(30, listResult.Value[0].ExtraMinutes);
         Assert.Equal(2, listResult.Value[0].ExtraAttempts);
+        Assert.Equal("Hỗ trợ y tế", listResult.Value[0].Reason);
 
         // Delete exception
         var deleteHandler = new DeleteQuizExceptionCommandHandler(_repo, _courseContract);
@@ -353,5 +354,111 @@ MultipleChoice,,false,,,,,";
         Assert.Equal(manualQ.Id, drawResult.Value.QuestionIds[0]);
         // No duplicates
         Assert.Equal(3, drawResult.Value.QuestionIds.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task CreateUpdateAndGetQuestion_RoundTripsSettingsJson()
+    {
+        var createHandler = new CreateQuestionCommandHandler(_repo, _courseContract);
+        var settings = new QuestionSettingsDto(
+            CaseSensitiveBlanks: [1, 2],
+            Distractors: ["Module Package Scope", "Private Namespace"],
+            PartialCredit: true,
+            ShuffleRight: false,
+            MaxLength: 250);
+
+        var createCmd = new CreateQuestionCommand(
+            _courseId,
+            _ownerId,
+            new QuestionUpsertDto(
+                "MATCHING",
+                false,
+                "Ghép cặp phạm vi biến Python",
+                null,
+                null,
+                null,
+                2.0m,
+                null,
+                [
+                    new QuestionOptionUpsertDto(null, 1, "Local", "Phạm vi trong hàm", null, true),
+                    new QuestionOptionUpsertDto(null, 2, "Global", "Phạm vi module", null, true)
+                ],
+                Settings: settings));
+
+        var createResult = await createHandler.Handle(createCmd, CancellationToken.None);
+        Assert.True(createResult.IsSuccess);
+        Assert.Equal("MATCHING", createResult.Value.QuestionType);
+        Assert.NotNull(createResult.Value.Settings);
+        Assert.True(createResult.Value.Settings!.PartialCredit);
+        Assert.False(createResult.Value.Settings.ShuffleRight);
+        Assert.Equal(2, createResult.Value.Settings.Distractors!.Count);
+
+        var getHandler = new GetQuestionQueryHandler(_repo, _courseContract);
+        var getResult = await getHandler.Handle(new GetQuestionQuery(_courseId, createResult.Value.Id, _ownerId), CancellationToken.None);
+        Assert.True(getResult.IsSuccess);
+        Assert.Equal("MATCHING", getResult.Value.QuestionType);
+        Assert.Equal(250, getResult.Value.Settings?.MaxLength);
+        Assert.Equal([1, 2], getResult.Value.Settings?.CaseSensitiveBlanks);
+
+        var updateHandler = new UpdateQuestionCommandHandler(_repo, _courseContract);
+        var updatedSettings = settings with { PartialCredit = false, MaxLength = 500 };
+        var updateResult = await updateHandler.Handle(
+            new UpdateQuestionCommand(
+                _courseId,
+                createResult.Value.Id,
+                _ownerId,
+                new QuestionUpsertDto(
+                    "SHORT_ESSAY",
+                    false,
+                    "Giải thích quy tắc LEGB",
+                    "Lưu ý thứ tự L->E->G->B",
+                    "Local, Enclosing, Global, Built-in",
+                    null,
+                    3.0m,
+                    null,
+                    [],
+                    Settings: updatedSettings)),
+            CancellationToken.None);
+
+        Assert.True(updateResult.IsSuccess);
+        Assert.Equal("SHORT_ESSAY", updateResult.Value.QuestionType);
+        Assert.False(updateResult.Value.Settings?.PartialCredit);
+        Assert.Equal(500, updateResult.Value.Settings?.MaxLength);
+    }
+
+    [Fact]
+    public void GetQuestionForPractice_ReturnsSanitizedQuestionAndOptions()
+    {
+        Guid chapterId = Guid.NewGuid();
+        Guid blockId = Guid.NewGuid();
+        var bank = _repo.QuestionBanks.First(b => b.CourseId == _courseId);
+        var q = new Question(
+            Guid.NewGuid(),
+            bank.Id,
+            QuestionType.FillBlank,
+            false,
+            "Từ khóa {{nonlocal}} và {{global}}",
+            null,
+            null,
+            null,
+            2.0m,
+            QuestionStatus.Ready);
+        var opt1 = new QuestionOption(Guid.NewGuid(), q.Id, 1, "nonlocal", blankNo: 1);
+        var opt2 = new QuestionOption(Guid.NewGuid(), q.Id, 2, "global", blankNo: 2);
+        _repo.Questions.Add(q);
+        _repo.QuestionOptions.AddRange([opt1, opt2]);
+        _repo.Chapters.Add(new Chapter(chapterId, _courseId, "Chương 1", null, 1));
+        _repo.PublishedBlocks.Add(new PublishedBlock(blockId, chapterId, BlockType.Question, 1, null, q.Id, 1));
+
+        var contractService = new ContentContractService(_repo, _courseContract, _passwordHasher);
+        var practiceResult = contractService.GetQuestionForPractice(blockId);
+
+        Assert.True(practiceResult.IsSuccess);
+        Assert.Equal(blockId, practiceResult.Value.BlockId);
+        Assert.Equal(q.Id, practiceResult.Value.QuestionId);
+        Assert.Equal("FILL_BLANK", practiceResult.Value.QuestionType);
+        Assert.Equal(2, practiceResult.Value.Options.Count);
+        Assert.Equal("nonlocal", practiceResult.Value.Options[0].Content);
+        Assert.Equal("global", practiceResult.Value.Options[1].Content);
     }
 }

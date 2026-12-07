@@ -525,5 +525,67 @@ public sealed class ChapterDraftTests
         Assert.Equal("Chương đã đăng", result.Value[0].Title);
     }
 
+    [Fact]
+    public async Task SaveChapterDraft_QuizConfig_PreservesUnlimitedAttemptsAllowReviewAndClearsPassword()
+    {
+        Chapter chapter = new(Guid.NewGuid(), CourseId, "Chương quiz nâng cao", null, 1);
+        await _repository.AddChapterAsync(chapter);
+
+        Guid blockId = Guid.NewGuid();
+        QuizConfigDto initialConfig = new(
+            OpenAt: null,
+            CloseAt: null,
+            TimeLimitMinutes: 45,
+            MaxAttempts: null, // Unlimited
+            PassScore: 70m,
+            ResultDisplay: "AFTER_SUBMIT",
+            ShuffleQuestions: true,
+            ShuffleOptions: true,
+            Password: "Secret@2026",
+            HasPassword: false,
+            Questions: [],
+            RandomRules: [],
+            Prerequisites: [],
+            AllowReview: false,
+            ClearPassword: false);
+
+        BlockDto quizBlock = new(
+            Id: blockId,
+            BlockType: "QUIZ",
+            Position: 1,
+            Title: "Kiểm tra giữa kỳ",
+            Body: "<p>Hướng dẫn làm bài</p>",
+            ResourceId: null,
+            QuestionId: null,
+            Flashcards: null,
+            AiReviewStatus: "NOT_APPLICABLE",
+            QuizConfig: initialConfig,
+            AssignmentConfig: null);
+
+        SaveChapterDraftCommandHandler handler = new(_repository, _courseContract, _sanitizer);
+        Result<ChapterDetailDto> save1 = await handler.Handle(
+            new SaveChapterDraftCommand(CourseId, chapter.Id, OwnerUserId, 1, "Chương quiz nâng cao", null, [quizBlock]),
+            CancellationToken.None);
+
+        Assert.True(save1.IsSuccess);
+        var savedCfg1 = await _repository.GetQuizConfigAsync(blockId);
+        Assert.NotNull(savedCfg1);
+        Assert.Null(savedCfg1.MaxAttempts);
+        Assert.False(savedCfg1.AllowReview);
+        Assert.NotNull(savedCfg1.PasswordHash);
+
+        // Now clear password and enable AllowReview
+        QuizConfigDto updatedConfig = initialConfig with { Password = null, ClearPassword = true, AllowReview = true };
+        Result<ChapterDetailDto> save2 = await handler.Handle(
+            new SaveChapterDraftCommand(CourseId, chapter.Id, OwnerUserId, 2, "Chương quiz nâng cao", null, [quizBlock with { QuizConfig = updatedConfig }]),
+            CancellationToken.None);
+
+        Assert.True(save2.IsSuccess);
+        var savedCfg2 = await _repository.GetQuizConfigAsync(blockId);
+        Assert.NotNull(savedCfg2);
+        Assert.Null(savedCfg2.PasswordHash);
+        Assert.True(savedCfg2.AllowReview);
+    }
+
     #endregion
 }

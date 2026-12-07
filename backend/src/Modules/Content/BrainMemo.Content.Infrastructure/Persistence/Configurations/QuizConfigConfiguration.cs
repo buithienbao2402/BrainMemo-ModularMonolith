@@ -22,6 +22,7 @@ public class QuizConfigConfiguration : IEntityTypeConfiguration<QuizConfig>
         builder.Property(c => c.ShuffleQuestions).HasColumnName("shuffle_questions").IsRequired();
         builder.Property(c => c.ShuffleOptions).HasColumnName("shuffle_options").IsRequired();
         builder.Property(c => c.PasswordHash).HasColumnName("password_hash").HasMaxLength(100);
+        builder.Property(c => c.AllowReview).HasColumnName("allow_review").HasDefaultValue(true).IsRequired();
         builder.Property(c => c.UpdatedAt).HasColumnName("updated_at").IsRequired();
 
         builder.HasOne<Block>()

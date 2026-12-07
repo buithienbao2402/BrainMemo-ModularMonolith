@@ -25,6 +25,7 @@ public class QuestionConfiguration : IEntityTypeConfiguration<Question>
         builder.Property(q => q.Origin).HasColumnName("origin").HasConversion<string>().HasMaxLength(20).IsRequired();
         builder.Property(q => q.AiJobId).HasColumnName("ai_job_id");
         builder.Property(q => q.AiItemNo).HasColumnName("ai_item_no");
+        builder.Property(q => q.SettingsJson).HasColumnName("settings_json").HasColumnType("text");
         builder.Property(q => q.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(q => q.UpdatedAt).HasColumnName("updated_at").IsRequired();
 

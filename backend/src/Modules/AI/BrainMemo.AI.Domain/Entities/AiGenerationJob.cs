@@ -39,6 +39,9 @@ public sealed class AiGenerationJob : AggregateRoot
     public string GenerationParams { get; private set; } = "{}";
     public AiJobStatus Status { get; private set; }
     public int? ResultCount { get; private set; }
+    public string? ResultJson { get; private set; }
+    public string? ModelName { get; private set; }
+    public int? DurationMs { get; private set; }
     public string? ErrorMessage { get; private set; }
     public DateTimeOffset? StartedAt { get; private set; }
     public DateTimeOffset? CompletedAt { get; private set; }
@@ -50,10 +53,13 @@ public sealed class AiGenerationJob : AggregateRoot
         StartedAt = DateTimeOffset.UtcNow;
     }
 
-    public void MarkCompleted(int resultCount)
+    public void MarkCompleted(int resultCount, string? resultJson = null, string? modelName = null, int? durationMs = null)
     {
         Status = AiJobStatus.Completed;
         ResultCount = resultCount;
+        ResultJson = resultJson;
+        ModelName = modelName;
+        DurationMs = durationMs;
         CompletedAt = DateTimeOffset.UtcNow;
     }
 

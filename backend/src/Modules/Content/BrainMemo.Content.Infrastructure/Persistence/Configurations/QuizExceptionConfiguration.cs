@@ -18,6 +18,7 @@ public class QuizExceptionConfiguration : IEntityTypeConfiguration<QuizException
         builder.Property(e => e.ExtraMinutes).HasColumnName("extra_minutes");
         builder.Property(e => e.ExtraAttempts).HasColumnName("extra_attempts");
         builder.Property(e => e.ExtendedCloseAt).HasColumnName("extended_close_at");
+        builder.Property(e => e.Reason).HasColumnName("reason").HasMaxLength(200);
         builder.Property(e => e.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(e => e.UpdatedAt).HasColumnName("updated_at").IsRequired();
 

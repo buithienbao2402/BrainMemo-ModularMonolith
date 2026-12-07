@@ -29,11 +29,20 @@ public sealed class GetComponentQueryHandler(
                 CloWeights: cloWeights));
         }
 
-        // Check if block exists in Content
+        // Check if block exists in Content (published first, then draft)
         var assessableBlocksRes = contentContract.GetAssessableBlocks(request.CourseId);
         var block = assessableBlocksRes.IsSuccess
             ? assessableBlocksRes.Value.FirstOrDefault(b => b.BlockId == request.BlockId)
             : null;
+
+        if (block == null)
+        {
+            var singleRes = contentContract.GetAssessableBlockById(request.CourseId, request.BlockId);
+            if (singleRes.IsSuccess)
+            {
+                block = singleRes.Value;
+            }
+        }
 
         if (block == null)
         {
