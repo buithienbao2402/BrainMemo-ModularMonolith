@@ -80,7 +80,11 @@ public sealed class CourseActivityFactRepository : ICourseActivityFactRepository
         var groups = facts
             .Where(f => f.ActivityType == targetActivity)
             .GroupBy(f => f.CourseId)
-            .Select(g => (CourseId: g.Key, Count: g.Count()))
+            .Select(g => (
+                CourseId: g.Key,
+                Count: targetActivity == "ENROLLMENT_NEW"
+                    ? g.Select(f => f.UserId).Distinct().Count()
+                    : g.Count()))
             .OrderByDescending(x => x.Count)
             .Take(limit)
             .ToList();

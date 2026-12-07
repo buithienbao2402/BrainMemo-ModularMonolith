@@ -169,6 +169,7 @@ public sealed class DiscoveryService : IDiscoveryContract
         string window,
         CancellationToken ct = default)
     {
+        string normalizedMetric = metric?.ToUpperInvariant() ?? "LEARNERS";
         DateTimeOffset? since = window?.ToUpperInvariant() switch
         {
             "WEEK" => DateTimeOffset.UtcNow.AddDays(-7),
@@ -176,8 +177,42 @@ public sealed class DiscoveryService : IDiscoveryContract
             _ => null, // ALL_TIME
         };
 
+        // ALL_TIME LEARNERS dùng trực tiếp LearnerCount hiện tại trên dsc_course_entry
+        // để tránh đếm trùng lịch sử ghi danh/rời khóa từ CourseActivityFact.
+        if (string.Equals(normalizedMetric, "LEARNERS", StringComparison.OrdinalIgnoreCase) && !since.HasValue)
+        {
+            var (topEntries, _) = await _entryRepository.SearchAsync(
+                q: null,
+                tag: null,
+                accessMode: null,
+                status: null,
+                sort: "MOST_LEARNERS",
+                page: 1,
+                pageSize: 10,
+                ct: ct);
+
+            List<CourseEntry> activeTopEntries = topEntries.Where(e => e.LearnerCount > 0).ToList();
+            if (activeTopEntries.Count == 0)
+            {
+                return [];
+            }
+
+            var (topOwnerNames, topCoverUrls) = await ResolveCardMetadataAsync(activeTopEntries, ct);
+            List<Top10ItemDto> activeResults = [];
+            int activeRank = 1;
+            foreach (CourseEntry entry in activeTopEntries)
+            {
+                activeResults.Add(new Top10ItemDto(
+                    activeRank++,
+                    entry.LearnerCount,
+                    MapToCard(entry, topOwnerNames, topCoverUrls)));
+            }
+
+            return activeResults;
+        }
+
         IReadOnlyList<(Guid CourseId, int Count)> topFacts = await _factRepository.GetTop10Async(
-            metric?.ToUpperInvariant() ?? "LEARNERS",
+            normalizedMetric,
             since,
             10,
             ct);
@@ -199,7 +234,16 @@ public sealed class DiscoveryService : IDiscoveryContract
             // Chỉ trả về nếu khóa học còn đủ điều kiện trong dsc_course_entry (FR-DSC-10)
             if (entryMap.TryGetValue(courseId, out CourseEntry? entry))
             {
-                results.Add(new Top10ItemDto(rank++, count, MapToCard(entry, ownerNames, coverUrls)));
+                int effectiveCount = string.Equals(normalizedMetric, "LEARNERS", StringComparison.OrdinalIgnoreCase)
+                    ? Math.Min(count, entry.LearnerCount)
+                    : count;
+
+                if (effectiveCount <= 0)
+                {
+                    continue;
+                }
+
+                results.Add(new Top10ItemDto(rank++, effectiveCount, MapToCard(entry, ownerNames, coverUrls)));
             }
         }
 

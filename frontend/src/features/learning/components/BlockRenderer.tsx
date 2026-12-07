@@ -9,6 +9,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { Button } from '@/shared/ui';
+import { renderMarkdownToHtml } from '@/shared/utils/markdown';
 import { isRichDocumentJsonString, richJsonToHtml } from '@/features/content/lib/richTextDocument';
 import { useResourceDownloadUrlQuery } from '@/features/content/api/contentApi';
 import type { LearnBlockDto } from '../api/learningApi';
@@ -145,9 +146,10 @@ export function BlockRenderer({
 
       {/* 2. MARKDOWN */}
       {normalizedType === 'MARKDOWN' && block.body && (
-        <div className="whitespace-pre-wrap font-sans text-foreground/90 leading-relaxed text-sm sm:text-base space-y-3">
-          {block.body}
-        </div>
+        <div
+          className="prose dark:prose-invert max-w-none text-foreground/90 leading-relaxed text-sm sm:text-base"
+          dangerouslySetInnerHTML={{ __html: renderMarkdownToHtml(block.body) }}
+        />
       )}
 
       {/* 3. IMAGE */}
