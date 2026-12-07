@@ -1033,7 +1033,12 @@ export function ChapterEditorPage() {
         if (b.blockType === 'QUESTION') {
           const saver = questionSaversRef.current.get(b.id);
           if (saver) {
-            const savedQId = await saver();
+            let savedQId: string | null = null;
+            try {
+              savedQId = await saver();
+            } catch {
+              return null;
+            }
             if (savedQId) {
               if (savedQId !== b.questionId) {
                 didSyncQuestionId = true;
