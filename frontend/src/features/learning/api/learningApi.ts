@@ -78,10 +78,6 @@ export interface AnswerPayload {
   selectedOptionIds?: string[];
   textAnswer?: string;
   matches?: Record<string, string>;
-  bool?: boolean;
-  blanks?: string[];
-  pairs?: Array<{ leftId: string; rightId: string }>;
-  text?: string;
 }
 
 export interface PracticeAnswerResult {

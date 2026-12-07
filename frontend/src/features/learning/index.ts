@@ -15,7 +15,6 @@ export * from './components/AttachmentCard';
 export * from './components/CalloutCard';
 export * from './components/CodeBlockCard';
 export * from './components/ComparisonTableCard';
-export * from './components/SeamlessSampleLesson';
 export * from './pages/LearningPlayerPage';
 export * from './pages/QuizPlayerPage';
 export * from './pages/QuizResultPage';

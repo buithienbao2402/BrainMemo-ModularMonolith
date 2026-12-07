@@ -1517,6 +1517,7 @@ erDiagram
         ENUM origin "MANUAL, AI"
         BINARY(16) ai_job_id "logical ref ai module, NULL"
         SMALLINT ai_item_no "NULL"
+        TEXT settings_json "NULL, JSON camelCase settings"
         DATETIME(3) created_at
         DATETIME(3) updated_at
     }
@@ -1544,6 +1545,7 @@ erDiagram
         BOOLEAN shuffle_questions
         BOOLEAN shuffle_options
         VARCHAR(100) password_hash "NULL"
+        BOOLEAN allow_review "default TRUE"
         DATETIME(3) updated_at
     }
     cnt_quiz_question {
@@ -1576,6 +1578,7 @@ erDiagram
         SMALLINT extra_minutes "NULL"
         SMALLINT extra_attempts "NULL"
         DATETIME(3) extended_close_at "NULL"
+        VARCHAR(200) reason "NULL"
         DATETIME(3) created_at
         DATETIME(3) updated_at
     }
@@ -1758,6 +1761,7 @@ Loại tài nguyên khớp loại Block (ảnh cho IMAGE...) kiểm ở ứng d�
 | `origin` | ENUM('MANUAL','AI') | NN, mặc định 'MANUAL' | AI luôn tạo ở DRAFT (FR-AI-01) |
 | `ai_job_id` | BINARY(16) | NULL, mặc định NULL, thuộc UK(b) | ID logic job AI (không FK) |
 | `ai_item_no` | SMALLINT UNSIGNED | NULL, mặc định NULL, thuộc UK(b) | Số thứ tự trong job; idempotent khi nhập |
+| `settings_json` | TEXT | NULL, mặc định NULL | Cấu hình bổ sung theo loại câu hỏi (JSON camelCase: `caseSensitiveBlanks`, `distractors`, `partialCredit`, `shuffleRight`, `maxLength`) |
 | `created_at` | DATETIME(3) | NN, mặc định now | – |
 | `updated_at` | DATETIME(3) | NN, mặc định now, tự cập nhật | – |
 
@@ -1819,6 +1823,7 @@ Phương án B: một cột JSON `answer_data` trên `cnt_question`: ít bảng 
 | `shuffle_questions` | BOOLEAN | NN, mặc định FALSE | Đảo thứ tự câu hỏi mỗi bài làm (FR-CNT-09) |
 | `shuffle_options` | BOOLEAN | NN, mặc định FALSE | Đảo thứ tự đáp án mỗi bài làm |
 | `password_hash` | VARCHAR(100) | NULL, mặc định NULL | BCrypt; mật khẩu bài thi (FR-CNT-14) |
+| `allow_review` | BOOLEAN | NN, mặc định TRUE | Cho phép học viên xem lại bài làm sau khi nộp |
 | `updated_at` | DATETIME(3) | NN, mặc định now | – |
 
 **Index:** PK(`block_id`).
@@ -1889,6 +1894,7 @@ Không có bộ lọc nào = lấy từ toàn ngân hàng. Chỉ câu READY đư
 | `extra_minutes` | SMALLINT UNSIGNED | NULL, mặc định NULL | Thêm thời gian |
 | `extra_attempts` | SMALLINT UNSIGNED | NULL, mặc định NULL | Thêm lượt |
 | `extended_close_at` | DATETIME(3) | NULL, mặc định NULL | Dời hạn đóng riêng học viên |
+| `reason` | VARCHAR(200) | NULL, mặc định NULL | Lý do cấp ngoại lệ |
 | `created_at` | DATETIME(3) | NN, mặc định now | – |
 | `updated_at` | DATETIME(3) | NN, mặc định now, tự cập nhật | – |
 
@@ -3036,6 +3042,9 @@ erDiagram
         JSON generation_params
         ENUM status "PENDING, RUNNING, COMPLETED, FAILED"
         INT result_count "NULL"
+        MEDIUMTEXT result_json "NULL, JSON raw result"
+        VARCHAR(100) model_name "NULL"
+        INT duration_ms "UNSIGNED, NULL"
         VARCHAR(500) error_message "NULL"
         DATETIME(3) started_at "NULL"
         DATETIME(3) completed_at "NULL"
@@ -3069,12 +3078,15 @@ erDiagram
 | `user_id` | BINARY(16) | NN | Chủ khóa yêu cầu (ID logic Identity) |
 | `course_id` | BINARY(16) | NN | ID logic Course |
 | `job_type` | ENUM('QUIZ','FLASHCARD') | NN | FR-AI-01 (quiz) / FR-AI-02 (flashcard) |
-| `source_kind` | ENUM('PASTED_TEXT','CHAPTER') | NN | Nguồn đầu vào: văn bản dán hoặc chương thuộc khóa của chủ (mục 3.10.1 đặc tả) |
-| `source_text` | MEDIUMTEXT | NULL | Văn bản dán; NULL khi `source_kind`='CHAPTER' |
-| `source_chapter_id` | BINARY(16) | NULL | ID logic `cnt_chapter`; NULL khi 'PASTED_TEXT'; phải thuộc khóa của chủ, kiểm qua Content `GetChapterTextForAi` |
-| `generation_params` | JSON | NN | Tham số sinh: `{count, difficulty, typeFilter?}` cho quiz; `{count}` cho flashcard |
+| `source_kind` | ENUM('PASTED_TEXT','CHAPTER') | NN | Nguồn đầu vào chính: văn bản dán hoặc chương thuộc khóa của chủ; có thể kết hợp đồng thời văn bản + nhiều chương (`sourceChapterIds` + `sourceText`) |
+| `source_text` | MEDIUMTEXT | NULL | Văn bản dán / chỉ dẫn bổ sung (NULL hoặc có thể đi kèm nguồn chương) |
+| `source_chapter_id` | BINARY(16) | NULL | ID logic `cnt_chapter` chính (tương thích ngược; đa chương lưu trong `generation_params`); phải thuộc khóa của chủ, kiểm qua Content `GetChapterTextForAi` |
+| `generation_params` | JSON | NN | Tham số sinh: `{count, difficulty, typeFilter?, sourceChapterIds?}` cho quiz; `{count, sourceChapterIds?}` cho flashcard |
 | `status` | ENUM('PENDING','RUNNING','COMPLETED','FAILED') | NN, mặc định 'PENDING' | Vòng đời job |
 | `result_count` | INT UNSIGNED | NULL | Số item sinh ra khi hoàn tất |
+| `result_json` | MEDIUMTEXT | NULL | JSON kết quả AI sinh ra để frontend xem trước và chèn vào chương/ngân hàng |
+| `model_name` | VARCHAR(100) | NULL | Tên model LLM đã thực thi job |
+| `duration_ms` | INT UNSIGNED | NULL | Thời gian xử lý LLM (ms) |
 | `error_message` | VARCHAR(500) | NULL | Lý do lỗi; không chứa nội dung nhạy cảm |
 | `started_at` | DATETIME(3) | NULL | NULL = chưa gọi LLM |
 | `completed_at` | DATETIME(3) | NULL | – |
@@ -3083,10 +3095,8 @@ erDiagram
 **Index/Constraint:**
 - IX(`user_id`,`created_at`): "job gần đây của tôi".
 - IX(`status`,`created_at`): job chờ xử lý.
-- CHECK: `source_kind`='PASTED_TEXT' ⇔ `source_text` NOT NULL và `source_chapter_id` NULL.
-- CHECK: `source_kind`='CHAPTER' ⇔ `source_chapter_id` NOT NULL và `source_text` NULL.
-- CHECK: `status`='COMPLETED' ⇒ `result_count` NOT NULL và `completed_at` NOT NULL.
-- **Không** lưu token/mật khẩu; **không** lưu kết quả sinh ra: nội dung đó do Content nhập qua `ImportAiGeneratedQuestions`/`ImportAiGeneratedFlashcards`, giữ nhãn `DRAFT`/`PENDING` (NFR-13).
+- CHECK: `status`='COMPLETED' ⇒ `result_count` NOT NULL và `completed_at` NOT NULL. (Đã gỡ CHECK ràng buộc loại trừ giữa `source_text` và `source_chapter_id` để hỗ trợ kết hợp văn bản/prompt và nguồn chương).
+- **Không** lưu token/mật khẩu; kết quả JSON lưu tạm trong `result_json` để phục vụ xem trước trước khi nhập chính thức sang Content qua `ImportAiGeneratedQuestions`/`ImportAiGeneratedFlashcards` (nhãn `DRAFT`/`PENDING`, NFR-13).
 
 #### 3.10.4.2. `ai_user_daily_quota`
 
@@ -3556,7 +3566,7 @@ Vai trò: **AR** = Aggregate Root; **Con** = entity con; **LS** = lịch sử/b�
 | **FR-MOD-06..12** Chế tài: xóa bình luận, ẩn/khôi phục/xóa khóa, khóa/mở tài khoản | `mod_sanction` | `active_marker`; `report_id` nullable (N18); một transaction + Contract đồng bộ (N21); `HideCourse`, `RestoreCourse`, `PermanentlyDeleteCourse`, `LockAccount`, `UnlockAccount`; event `SanctionApplied` |
 | **FR-MOD-13, 14** Audit log | `mod_audit_log` | Chỉ INSERT; `details` JSON; giữ khi khóa bị xóa vĩnh viễn; không chứa mật khẩu/token |
 | **FR-MOD-15** Dashboard kiểm duyệt | `mod_report`, `mod_sanction`, `ai_moderation_scan_log` | IX theo trạng thái/nguồn; IX(`flagged`,`moderation_report_id`,`scanned_at`) |
-| **FR-AI-01, 02** Sinh câu hỏi, flashcard | `ai_generation_job`, `ai_user_daily_quota`, `cnt_question`, `cnt_block` | CHECK `source_kind` ⇔ nguồn; CHECK COMPLETED ⇒ `result_count`; UK(`ai_job_id`,`ai_item_no`) ở Content; `ai_review_status`; UK(`user_id`,`quota_date`) |
+| **FR-AI-01, 02** Sinh câu hỏi, flashcard | `ai_generation_job`, `ai_user_daily_quota`, `cnt_question`, `cnt_block` | CHECK COMPLETED ⇒ `result_count`; lưu `result_json`, `model_name`, `duration_ms`; hỗ trợ kết hợp `source_text` + nhiều `sourceChapterIds`; UK(`ai_job_id`,`ai_item_no`) ở Content; `ai_review_status`; UK(`user_id`,`quota_date`) |
 | **FR-AI-03** Quét vi phạm | `ai_moderation_scan_log`, `mod_report` | CHECK `flagged`=FALSE hoặc `score` NN; CHECK `moderation_report_id` NN ⇒ `flagged`; `SubmitAiFlag` idempotent; không quét Only Me |
 | **NFR-01..03** Hiệu năng, tải, phân trang ≤ 50 | Mọi bảng đọc nhiều | Index theo truy vấn chính; read model Discovery; không JOIN xuyên module |
 | **NFR-04** Xác thực | `idn_user`, `idn_refresh_session`, `idn_user_token` | BCrypt, SHA-256; refresh thu hồi được; không plaintext trong DB/log/event |
