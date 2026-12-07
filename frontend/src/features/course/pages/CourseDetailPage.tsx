@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   Users,
@@ -207,7 +207,8 @@ function StarRatingInput({
 export function CourseDetailPage() {
   const { courseId } = useParams<{ courseId: string }>();
   const navigate = useNavigate();
-  const { user: currentUser } = useAuth();
+  const { user: currentUser, status: authStatus } = useAuth();
+  const isAuthReady = authStatus !== 'booting';
   const { pushToast } = useToast();
 
   const [activeTab, setActiveTab] = useState<'overview' | 'chapters' | 'comments' | 'reviews'>('overview');
@@ -226,10 +227,25 @@ export function CourseDetailPage() {
     isError,
     error,
     refetch,
-  } = useCourseQuery(courseId || '');
+  } = useCourseQuery(courseId || '', { enabled: isAuthReady });
 
   const { data: allChapters = [], isLoading: isChaptersLoading } = useChaptersQuery(courseId || '');
-  const { data: overviewData } = useCourseOverviewQuery(courseId || '');
+  const { data: overviewData, refetch: refetchOverview } = useCourseOverviewQuery(
+    courseId || '',
+    'ALL_TIME',
+    { enabled: isAuthReady }
+  );
+
+  const lastAuthUserIdRef = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!isAuthReady || !courseId) return;
+    const nextUserId = currentUser?.id ?? null;
+    if (lastAuthUserIdRef.current !== undefined && lastAuthUserIdRef.current !== nextUserId) {
+      void refetch();
+      void refetchOverview();
+    }
+    lastAuthUserIdRef.current = nextUserId;
+  }, [isAuthReady, currentUser?.id, courseId, refetch, refetchOverview]);
   const { data: nominationSummary } = useNominationSummaryQuery(courseId || '');
   const { data: reviewSummary } = useCourseReviewSummary(courseId || '');
   const { data: reviewsResponse } = useCourseReviews(courseId || '', { page: 1, pageSize: 20 });
@@ -425,7 +441,7 @@ export function CourseDetailPage() {
     }
   };
 
-  if (isLoading) {
+  if (isLoading || !isAuthReady) {
     return (
       <div className="mx-auto max-w-[1240px] px-4 py-8 sm:px-6 space-y-8">
         <Skeleton className="h-96 w-full rounded-2xl" />
@@ -460,7 +476,7 @@ export function CourseDetailPage() {
   // Real metadata derived from backend DTOs
   const courseTitle = course.name || '';
   const authorName = course.owner?.displayName || 'Tác giả';
-  const learnerCount = overviewData?.stats?.activeLearners ?? overviewData?.ranking?.byStudents?.classSize ?? 0;
+  const learnerCount = overviewData?.stats?.activeLearners ?? overviewData?.ranking?.byStudents?.classSize ?? course.learnerCount ?? 0;
   const learnerCountText = learnerCount.toLocaleString('vi-VN');
   const chapterCount = chapters.length;
 

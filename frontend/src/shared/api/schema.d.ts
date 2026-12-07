@@ -2530,6 +2530,7 @@ export interface components {
             };
             ratingAvg?: number | null;
             ratingCount?: number;
+            learnerCount?: number;
         };
         CourseCard: {
             /** Format: uuid */
