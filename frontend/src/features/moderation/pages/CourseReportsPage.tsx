@@ -290,13 +290,13 @@ export function CourseReportsPage() {
                     {selectedReport.evidences.map((ev) => (
                       <a
                         key={ev.id}
-                        href={ev.content}
+                        href={ev.content || ev.url || undefined}
                         target="_blank"
                         rel="noreferrer"
                         className="flex items-center gap-1.5 text-xs text-primary hover:underline"
                       >
                         <ExternalLink className="h-3 w-3" />
-                        <span className="truncate">{ev.content}</span>
+                        <span className="truncate">{ev.content || ev.url}</span>
                       </a>
                     ))}
                   </div>

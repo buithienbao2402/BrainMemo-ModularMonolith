@@ -178,10 +178,12 @@ public sealed class ResolveReportCommandHandler(
 
                     appliedEventSanctions.Add(new SanctionEventItemDto(
                         sanctionId,
-                        sanctionType.ToString().ToUpperInvariant(),
+                        sanctionType.ToCanonicalCode(),
                         sReq.TargetId,
                         sReq.Reason,
-                        sReq.ExpiresAt));
+                        sReq.ExpiresAt,
+                        targetType.ToCanonicalCode(),
+                        objectLabel ?? report.TargetSnapshot));
                 }
             }
 

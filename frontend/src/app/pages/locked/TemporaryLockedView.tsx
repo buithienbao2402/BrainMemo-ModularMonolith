@@ -1,4 +1,4 @@
-import { AlertCircle, Calendar, HelpCircle, Hourglass, Info, Lock, LogOut } from 'lucide-react';
+import { AlertCircle, Calendar, HelpCircle, Hourglass, Info, Lock, LogOut, RefreshCw } from 'lucide-react';
 import { Button } from '@/shared/ui';
 
 interface TemporaryLockedViewProps {
@@ -7,48 +7,52 @@ interface TemporaryLockedViewProps {
     lockReason?: string | null;
     lockedUntil?: string | null;
   } | null;
-  accountCode?: string;
-  userName?: string;
+  accountCode?: string | null;
+  userName?: string | null;
+  onRetryUnlock?: () => void;
+  checkingUnlock?: boolean;
   onLogout: () => void;
 }
 
 export function TemporaryLockedView({
   data,
-  accountCode = 'BM-883921',
-  userName = 'Quang Trần',
+  accountCode,
+  userName,
+  onRetryUnlock,
+  checkingUnlock = false,
   onLogout,
 }: TemporaryLockedViewProps) {
   const title = data?.title || 'Tài khoản của bạn đang bị khóa';
-  const reason =
-    data?.lockReason || 'Spam bình luận thảo luận trong khóa học "Python cơ bản"';
+  const reason = data?.lockReason || 'Tài khoản đang tạm thời bị hạn chế quyền truy cập.';
 
-  // Format expiration date and calculate remaining duration
-  let formattedUntil = 'đến 20/11/2026 14:00';
-  let remainingText = '11 ngày 3 giờ';
+  let formattedUntil: string | null = null;
+  let remainingText: string | null = null;
 
   if (data?.lockedUntil) {
     const untilDate = new Date(data.lockedUntil);
-    const day = String(untilDate.getDate()).padStart(2, '0');
-    const month = String(untilDate.getMonth() + 1).padStart(2, '0');
-    const year = untilDate.getFullYear();
-    const hours = String(untilDate.getHours()).padStart(2, '0');
-    const minutes = String(untilDate.getMinutes()).padStart(2, '0');
-    formattedUntil = `đến ${day}/${month}/${year} ${hours}:${minutes}`;
+    if (!Number.isNaN(untilDate.getTime())) {
+      const day = String(untilDate.getDate()).padStart(2, '0');
+      const month = String(untilDate.getMonth() + 1).padStart(2, '0');
+      const year = untilDate.getFullYear();
+      const hours = String(untilDate.getHours()).padStart(2, '0');
+      const minutes = String(untilDate.getMinutes()).padStart(2, '0');
+      formattedUntil = `đến ${day}/${month}/${year} ${hours}:${minutes}`;
 
-    const diffMs = untilDate.getTime() - Date.now();
-    if (diffMs > 0) {
-      const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-      const diffHours = Math.floor((diffMs % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-      if (diffDays > 0) {
-        remainingText = `${diffDays} ngày ${diffHours} giờ`;
-      } else if (diffHours > 0) {
-        const diffMinutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
-        remainingText = `${diffHours} giờ ${diffMinutes} phút`;
+      const diffMs = untilDate.getTime() - Date.now();
+      if (diffMs > 0) {
+        const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+        const diffHours = Math.floor((diffMs % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+        if (diffDays > 0) {
+          remainingText = `${diffDays} ngày ${diffHours} giờ`;
+        } else if (diffHours > 0) {
+          const diffMinutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
+          remainingText = `${diffHours} giờ ${diffMinutes} phút`;
+        } else {
+          remainingText = 'Hết hạn trong ít phút';
+        }
       } else {
-        remainingText = 'Hết hạn trong ít phút';
+        remainingText = 'Đã hết hạn';
       }
-    } else {
-      remainingText = 'Đã hết hạn';
     }
   }
 
@@ -71,10 +75,16 @@ export function TemporaryLockedView({
       </h2>
 
       {/* Account Code & Name Subtitle */}
-      <p className="mt-1.5 text-center text-xs text-muted-foreground sm:text-sm">
-        Mã số tài khoản: <strong className="font-bold text-foreground">{accountCode}</strong> (
-        {userName})
-      </p>
+      {(accountCode || userName) && (
+        <p className="mt-1.5 text-center text-xs text-muted-foreground sm:text-sm">
+          {accountCode && (
+            <>
+              Mã số tài khoản: <strong className="font-bold text-foreground">{accountCode}</strong>{' '}
+            </>
+          )}
+          {userName && <span>({userName})</span>}
+        </p>
+      )}
 
       {/* Details Box */}
       <div className="my-5 space-y-3.5 rounded-xl border border-border/40 bg-muted/40 p-4 text-xs dark:bg-[#11121b] sm:p-5 sm:text-sm">
@@ -90,22 +100,26 @@ export function TemporaryLockedView({
         </div>
 
         {/* Row 2: Thời hạn */}
-        <div className="flex items-center justify-between gap-3 border-t border-border/30 pt-3">
-          <div className="flex shrink-0 items-center gap-2 text-muted-foreground">
-            <Calendar className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span>Thời hạn:</span>
+        {formattedUntil && (
+          <div className="flex items-center justify-between gap-3 border-t border-border/30 pt-3">
+            <div className="flex shrink-0 items-center gap-2 text-muted-foreground">
+              <Calendar className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span>Thời hạn:</span>
+            </div>
+            <div className="text-right font-semibold text-foreground">{formattedUntil}</div>
           </div>
-          <div className="text-right font-semibold text-foreground">{formattedUntil}</div>
-        </div>
+        )}
 
         {/* Row 3: Còn lại */}
-        <div className="flex items-center justify-between gap-3 border-t border-border/30 pt-3">
-          <div className="flex shrink-0 items-center gap-2 text-muted-foreground">
-            <Hourglass className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span>Còn lại:</span>
+        {remainingText && (
+          <div className="flex items-center justify-between gap-3 border-t border-border/30 pt-3">
+            <div className="flex shrink-0 items-center gap-2 text-muted-foreground">
+              <Hourglass className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span>Còn lại:</span>
+            </div>
+            <div className="text-right font-bold text-[#f97316]">{remainingText}</div>
           </div>
-          <div className="text-right font-bold text-[#f97316]">{remainingText}</div>
-        </div>
+        )}
       </div>
 
       {/* Notice Callout Box */}
@@ -119,6 +133,19 @@ export function TemporaryLockedView({
 
       {/* Action Buttons */}
       <div className="mt-6 flex flex-col gap-3">
+        {onRetryUnlock && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={checkingUnlock}
+            onClick={onRetryUnlock}
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-full border-border/70 text-sm font-semibold"
+          >
+            <RefreshCw className={`h-4 w-4 ${checkingUnlock ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span>{checkingUnlock ? 'Đang kiểm tra...' : 'Đã được mở khóa? Kiểm tra & đăng nhập lại'}</span>
+          </Button>
+        )}
+
         {/* Primary Logout Button */}
         <Button
           type="button"

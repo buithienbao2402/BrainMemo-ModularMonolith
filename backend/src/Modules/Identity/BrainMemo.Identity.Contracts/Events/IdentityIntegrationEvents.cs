@@ -48,7 +48,11 @@ public sealed record AccountLocked(
     Guid UserId,
     LockType Type,
     DateTimeOffset? Until,
-    Guid SanctionId) : IntegrationEvent(EventId, OccurredAt);
+    Guid SanctionId,
+    Guid? ActorAdminId = null,
+    string? Reason = null,
+    string? UserEmail = null,
+    bool FromDirectAdmin = false) : IntegrationEvent(EventId, OccurredAt);
 
 /// <summary>
 /// Differentiates manual admin unlock vs lazy/scheduled expiry unlock on <see cref="AccountUnlocked"/>.
@@ -67,5 +71,20 @@ public sealed record AccountUnlocked(
     DateTimeOffset OccurredAt,
     Guid UserId,
     Guid SanctionId,
-    UnlockKind Kind) : IntegrationEvent(EventId, OccurredAt);
+    UnlockKind Kind,
+    Guid? ActorAdminId = null,
+    string? Reason = null,
+    string? UserEmail = null,
+    bool FromDirectAdmin = false) : IntegrationEvent(EventId, OccurredAt);
+
+/// <summary>
+/// Emitted after commit when an administrator grants or revokes the ADMIN role for a user.
+/// </summary>
+public sealed record AdminRoleChanged(
+    Guid EventId,
+    DateTimeOffset OccurredAt,
+    Guid TargetUserId,
+    string? TargetUserEmail,
+    bool Granted,
+    Guid ActorAdminId) : IntegrationEvent(EventId, OccurredAt);
 

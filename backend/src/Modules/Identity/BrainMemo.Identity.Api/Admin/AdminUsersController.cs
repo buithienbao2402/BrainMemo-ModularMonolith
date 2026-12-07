@@ -33,6 +33,7 @@ public sealed class AdminUsersController(
         [FromQuery] int pageSize = 20,
         [FromQuery] string? q = null,
         [FromQuery] string? status = null,
+        [FromQuery] string? role = null,
         CancellationToken ct = default)
     {
         if (!TryGetCallerId(out Guid callerId))
@@ -47,7 +48,7 @@ public sealed class AdminUsersController(
         }
 
         Result<AdminUserListResponse> result = await sender
-            .Send(new AdminListUsersQuery(page, pageSize, q, status), ct)
+            .Send(new AdminListUsersQuery(page, pageSize, q, status, role), ct)
             .ConfigureAwait(false);
 
         if (result.IsFailure)

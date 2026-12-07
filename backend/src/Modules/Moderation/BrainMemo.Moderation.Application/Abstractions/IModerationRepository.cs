@@ -36,6 +36,15 @@ public interface IModerationRepository
         int pageSize,
         CancellationToken ct = default);
 
+    Task<PagedListResponse<Sanction>> ListSanctionsAsync(
+        bool? active,
+        SanctionType? type,
+        SanctionTargetType? targetType,
+        int page,
+        int pageSize,
+        CancellationToken ct = default)
+        => ListSanctionsAsync(active, type, page, pageSize, ct);
+
     Task<List<Sanction>> ListExpiredActiveSanctionsAsync(DateTimeOffset utcNow, CancellationToken ct = default);
 
     Task AddAuditLogAsync(AuditLog log, CancellationToken ct = default);
@@ -49,6 +58,19 @@ public interface IModerationRepository
         int page,
         int pageSize,
         CancellationToken ct = default);
+
+    Task<PagedListResponse<AuditLog>> ListAuditLogsAsync(
+        AuditAction? action,
+        AuditObjectType? objectType,
+        Guid? actorUserId,
+        AuditActorType? actorType,
+        string? search,
+        DateTimeOffset? from,
+        DateTimeOffset? to,
+        int page,
+        int pageSize,
+        CancellationToken ct = default)
+        => ListAuditLogsAsync(action, objectType, actorUserId, from, to, page, pageSize, ct);
 
     Task<ModerationDashboardDto> GetDashboardStatsAsync(DateTimeOffset utcNow, CancellationToken ct = default);
 

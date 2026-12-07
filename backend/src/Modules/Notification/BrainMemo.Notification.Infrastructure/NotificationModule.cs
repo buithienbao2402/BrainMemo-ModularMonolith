@@ -5,6 +5,7 @@ using BrainMemo.Content.Contracts.Events;
 using BrainMemo.Course.Contracts.Events;
 using BrainMemo.Identity.Contracts.Events;
 using BrainMemo.Learning.Contracts.Events;
+using BrainMemo.Moderation.Contracts.Events;
 using BrainMemo.Notification.Application.Abstractions;
 using BrainMemo.Notification.Application.EventHandlers;
 using BrainMemo.Notification.Application.Options;
@@ -55,5 +56,8 @@ public sealed class NotificationModule : IModule
         services.AddScoped<IIntegrationEventHandler<CommentCreated>, CommentCreatedEventHandler>();
         services.AddScoped<IIntegrationEventHandler<ChapterPublished>, ChapterPublishedEventHandler>();
         services.AddScoped<IIntegrationEventHandler<BrainMemo.Course.Contracts.Events.CourseApprovalDecided>, CourseApprovalDecidedEventHandler>();
+        services.AddScoped<IIntegrationEventHandler<SanctionApplied>, SanctionAppliedEventHandler>();
+        services.AddScoped<IIntegrationEventHandler<ReportResolved>, ReportResolvedEventHandler>();
+        services.AddScoped<IIntegrationEventHandler<SanctionLifted>, SanctionLiftedEventHandler>();
     }
 }

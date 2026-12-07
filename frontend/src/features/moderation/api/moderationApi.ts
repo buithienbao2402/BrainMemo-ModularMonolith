@@ -128,6 +128,92 @@ export function useResolveReport(reportId: string) {
   });
 }
 
+export function useResolveReportById() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ reportId, payload }: { reportId: string; payload: ResolveReportRequest }): Promise<ReportDto> => {
+      return unwrapApi(
+        (apiClient as any).POST('/admin/reports/{id}/resolve', {
+          params: { path: { id: reportId } },
+          body: payload,
+        }),
+      );
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: moderationQueryKeys.all });
+    },
+  });
+}
+
+function normalizeSanctionType(raw?: string | null): string {
+  const value = (raw ?? '').trim().toUpperCase();
+  switch (value) {
+    case 'COMMENTDELETE':
+    case 'COMMENT_DELETE':
+      return 'COMMENT_DELETE';
+    case 'COURSEHIDE':
+    case 'COURSE_HIDE':
+      return 'COURSE_HIDE';
+    case 'ACCOUNTLOCKTEMPORARY':
+    case 'ACCOUNT_LOCK_TEMPORARY':
+      return 'ACCOUNT_LOCK_TEMPORARY';
+    case 'ACCOUNTLOCKPERMANENT':
+    case 'ACCOUNT_LOCK_PERMANENT':
+      return 'ACCOUNT_LOCK_PERMANENT';
+    case 'COURSEPERMANENTDELETE':
+    case 'COURSE_PERMANENT_DELETE':
+      return 'COURSE_PERMANENT_DELETE';
+    default:
+      return value || 'COMMENT_DELETE';
+  }
+}
+
+function normalizeSanctionStatus(raw: Record<string, unknown>): 'ACTIVE' | 'LIFTED' | 'EXPIRED' {
+  const statusRaw = typeof raw.status === 'string' ? raw.status.trim().toUpperCase() : '';
+  if (statusRaw === 'ACTIVE' || statusRaw === 'LIFTED' || statusRaw === 'EXPIRED') {
+    return statusRaw;
+  }
+  if (raw.liftedAt) {
+    return 'LIFTED';
+  }
+  if (typeof raw.expiresAt === 'string') {
+    const expMs = Date.parse(raw.expiresAt);
+    if (!Number.isNaN(expMs) && expMs <= Date.now()) {
+      return 'EXPIRED';
+    }
+  }
+  return raw.isActive === false ? 'LIFTED' : 'ACTIVE';
+}
+
+function normalizeSanctionDto(raw: Record<string, unknown>): SanctionDto {
+  const normalizedType = normalizeSanctionType(
+    (typeof raw.type === 'string' ? raw.type : undefined) ??
+      (typeof raw.sanctionType === 'string' ? raw.sanctionType : undefined),
+  );
+  const rawTargetType = typeof raw.targetType === 'string' ? raw.targetType.trim().toUpperCase() : 'USER';
+
+  return {
+    id: String(raw.id ?? ''),
+    reportId: typeof raw.reportId === 'string' ? raw.reportId : null,
+    type: normalizedType,
+    sanctionType: normalizedType,
+    targetType: rawTargetType,
+    targetId: String(raw.targetId ?? ''),
+    subjectUserId: typeof raw.subjectUserId === 'string' ? raw.subjectUserId : null,
+    reason: typeof raw.reason === 'string' ? raw.reason : '',
+    durationHours: typeof raw.durationHours === 'number' ? raw.durationHours : null,
+    expiresAt: typeof raw.expiresAt === 'string' ? raw.expiresAt : null,
+    status: normalizeSanctionStatus(raw),
+    isActive: typeof raw.isActive === 'boolean' ? raw.isActive : normalizeSanctionStatus(raw) === 'ACTIVE',
+    appliedByUserId: typeof raw.appliedByUserId === 'string' ? raw.appliedByUserId : '',
+    appliedAt: typeof raw.appliedAt === 'string' ? raw.appliedAt : '',
+    liftedAt: typeof raw.liftedAt === 'string' ? raw.liftedAt : null,
+    liftedByUserId: typeof raw.liftedByUserId === 'string' ? raw.liftedByUserId : null,
+    liftReason: typeof raw.liftReason === 'string' ? raw.liftReason : null,
+    liftKind: typeof raw.liftKind === 'string' ? raw.liftKind : null,
+  };
+}
+
 export function useAdminSanctions(params?: {
   activeOnly?: boolean;
   targetType?: string;
@@ -137,11 +223,31 @@ export function useAdminSanctions(params?: {
   return useQuery({
     queryKey: moderationQueryKeys.sanctions(params),
     queryFn: async (): Promise<PagedListResponse<SanctionDto>> => {
-      return unwrapApi(
+      const query: Record<string, unknown> = {
+        page: params?.page,
+        pageSize: params?.pageSize,
+      };
+      if (params?.activeOnly) {
+        query.active = true;
+      }
+      if (params?.targetType) {
+        query.targetType = params.targetType === 'ACCOUNT' ? 'USER' : params.targetType;
+      }
+
+      const rawRes = await unwrapApi<PagedListResponse<Record<string, unknown>>>(
         (apiClient as any).GET('/admin/sanctions', {
-          params: { query: params },
+          params: { query },
         }),
       );
+      const items = (rawRes?.items ?? []).map(normalizeSanctionDto);
+      return {
+        items,
+        totalCount: rawRes?.totalCount ?? rawRes?.meta?.total ?? items.length,
+        page: rawRes?.page ?? rawRes?.meta?.page ?? params?.page ?? 1,
+        pageSize: rawRes?.pageSize ?? rawRes?.meta?.pageSize ?? params?.pageSize ?? 15,
+        totalPages: rawRes?.totalPages ?? rawRes?.meta?.totalPages ?? 1,
+        meta: rawRes?.meta,
+      };
     },
   });
 }
@@ -150,9 +256,25 @@ export function useApplySanction() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (payload: DirectSanctionRequest): Promise<SanctionDto> => {
+      const expiresAt =
+        payload.durationDays && payload.durationDays > 0
+          ? new Date(Date.now() + payload.durationDays * 86_400_000).toISOString()
+          : payload.durationHours && payload.durationHours > 0
+            ? new Date(Date.now() + payload.durationHours * 3_600_000).toISOString()
+            : null;
+
       return unwrapApi(
         (apiClient as any).POST('/admin/sanctions', {
-          body: payload,
+          body: {
+            sanctionType: payload.type,
+            type: payload.type,
+            targetType: payload.targetType,
+            targetId: payload.targetId,
+            reason: payload.reason,
+            expiresAt,
+            durationDays: payload.durationDays,
+            confirm: payload.type === 'COURSE_PERMANENT_DELETE' ? true : undefined,
+          },
         }),
       );
     },
@@ -183,6 +305,8 @@ export function useAdminAuditLogs(params?: {
   action?: string;
   objectType?: string;
   actorUserId?: string;
+  actorType?: string;
+  q?: string;
   from?: string;
   to?: string;
   page?: number;

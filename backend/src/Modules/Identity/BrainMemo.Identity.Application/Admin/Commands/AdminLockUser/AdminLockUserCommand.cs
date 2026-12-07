@@ -20,7 +20,7 @@ public sealed class AdminLockUserCommandHandler(
         CancellationToken ct)
     {
         Guid sanctionId = Guid.NewGuid();
-        return await identityContract.LockAccount(
+        return await identityContract.LockAccountByAdmin(
             request.TargetUserId,
             request.Type,
             request.Until,

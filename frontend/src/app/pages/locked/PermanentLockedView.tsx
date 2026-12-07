@@ -1,4 +1,4 @@
-import { AlertCircle, Clock, LogOut, Mail, ShieldAlert, UserX } from 'lucide-react';
+import { AlertCircle, Clock, LogOut, Mail, RefreshCw, ShieldAlert, UserX } from 'lucide-react';
 import { Button } from '@/shared/ui';
 
 interface PermanentLockedViewProps {
@@ -6,23 +6,39 @@ interface PermanentLockedViewProps {
     title?: string;
     lockReason?: string | null;
     lockedUntil?: string | null;
+    lockedAt?: string | null;
   } | null;
-  accountCode?: string;
-  userName?: string;
+  accountCode?: string | null;
+  userName?: string | null;
+  onRetryUnlock?: () => void;
+  checkingUnlock?: boolean;
   onLogout: () => void;
+}
+
+function formatAppliedTimeVi(iso?: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleString('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
 }
 
 export function PermanentLockedView({
   data,
-  accountCode = 'BM-902144',
-  userName = 'Lê Minh',
+  accountCode,
+  userName,
+  onRetryUnlock,
+  checkingUnlock = false,
   onLogout,
 }: PermanentLockedViewProps) {
   const title = data?.title || 'Tài khoản đã bị khóa vĩnh viễn';
-  const reason =
-    data?.lockReason ||
-    'Vi phạm nghiêm trọng chính sách bảo mật nội dung & sao chép trái phép đề thi';
-  const appliedTime = '09:15 - 15/05/2026';
+  const reason = data?.lockReason || 'Tài khoản hiện đang bị hạn chế quyền truy cập.';
+  const appliedTime = formatAppliedTimeVi(data?.lockedAt);
 
   return (
     <section
@@ -43,10 +59,16 @@ export function PermanentLockedView({
       </h2>
 
       {/* Account Code & Name Subtitle */}
-      <p className="mt-1.5 text-center text-xs text-muted-foreground sm:text-sm">
-        Mã số tài khoản: <strong className="font-bold text-foreground">{accountCode}</strong> (
-        {userName})
-      </p>
+      {(accountCode || userName) && (
+        <p className="mt-1.5 text-center text-xs text-muted-foreground sm:text-sm">
+          {accountCode && (
+            <>
+              Mã số tài khoản: <strong className="font-bold text-foreground">{accountCode}</strong>{' '}
+            </>
+          )}
+          {userName && <span>({userName})</span>}
+        </p>
+      )}
 
       {/* Details Box */}
       <div className="my-6 space-y-3.5 rounded-xl border border-border/40 bg-muted/40 p-4 text-xs dark:bg-[#11121b] sm:p-5 sm:text-sm">
@@ -62,13 +84,15 @@ export function PermanentLockedView({
         </div>
 
         {/* Row 2: Thời điểm áp dụng */}
-        <div className="flex items-center justify-between gap-3 border-t border-border/30 pt-3">
-          <div className="flex shrink-0 items-center gap-2 text-muted-foreground">
-            <Clock className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span>Thời điểm áp dụng:</span>
+        {appliedTime && (
+          <div className="flex items-center justify-between gap-3 border-t border-border/30 pt-3">
+            <div className="flex shrink-0 items-center gap-2 text-muted-foreground">
+              <Clock className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span>Thời điểm ghi nhận:</span>
+            </div>
+            <div className="text-right font-medium text-foreground">{appliedTime}</div>
           </div>
-          <div className="text-right font-medium text-foreground">{appliedTime}</div>
-        </div>
+        )}
 
         {/* Row 3: Trạng thái */}
         <div className="flex items-center justify-between gap-3 border-t border-border/30 pt-3">
@@ -85,6 +109,19 @@ export function PermanentLockedView({
 
       {/* Action Buttons */}
       <div className="mt-6 flex flex-col gap-3">
+        {onRetryUnlock && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={checkingUnlock}
+            onClick={onRetryUnlock}
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-full border-border/70 text-sm font-semibold"
+          >
+            <RefreshCw className={`h-4 w-4 ${checkingUnlock ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span>{checkingUnlock ? 'Đang kiểm tra...' : 'Đã được mở khóa? Kiểm tra & đăng nhập lại'}</span>
+          </Button>
+        )}
+
         {/* Primary Logout Button */}
         <Button
           type="button"

@@ -17,34 +17,69 @@ public sealed class AccountUnlockedEventHandler(
 {
     public async Task HandleAsync(AccountUnlocked @event, CancellationToken ct)
     {
-        if (@event.Kind != UnlockKind.AutoExpired)
+        if (@event.Kind == UnlockKind.Manual && !@event.FromDirectAdmin)
         {
+            // Manual unlock via LiftSanctionCommandHandler already lifts the sanction and writes its audit log.
             return;
         }
 
-        Sanction? sanction = await dbContext.Sanctions
-            .FirstOrDefaultAsync(s => s.Id == @event.SanctionId && s.LiftedAt == null, ct)
-            .ConfigureAwait(false);
+        bool isManualAdminUnlock = @event.Kind == UnlockKind.Manual && @event.FromDirectAdmin;
+        string reason = string.IsNullOrWhiteSpace(@event.Reason)
+            ? (isManualAdminUnlock ? "Mở khóa tài khoản bởi quản trị viên" : "Tự động gỡ khi hết hạn khóa tài khoản")
+            : @event.Reason.Trim();
+        LiftKind liftKind = isManualAdminUnlock ? LiftKind.Manual : LiftKind.Expired;
+
+        Sanction? sanction = null;
+        if (@event.SanctionId != Guid.Empty)
+        {
+            sanction = await dbContext.Sanctions
+                .FirstOrDefaultAsync(s => s.Id == @event.SanctionId && s.LiftedAt == null, ct)
+                .ConfigureAwait(false);
+        }
 
         if (sanction is null)
         {
+            sanction = await dbContext.Sanctions
+                .Where(s =>
+                    s.SubjectUserId == @event.UserId
+                    && s.LiftedAt == null
+                    && (s.SanctionType == SanctionType.AccountLockTemporary || s.SanctionType == SanctionType.AccountLockPermanent))
+                .OrderByDescending(s => s.AppliedAt)
+                .FirstOrDefaultAsync(ct)
+                .ConfigureAwait(false);
+        }
+
+        if (sanction is not null)
+        {
+            sanction.Lift(
+                isManualAdminUnlock ? @event.ActorAdminId : null,
+                reason,
+                liftKind,
+                @event.OccurredAt);
+        }
+        else if (!isManualAdminUnlock)
+        {
+            // Keep AutoExpired behavior focused on tracked sanctions unless triggered manually by admin.
             return;
         }
 
-        sanction.Lift(null, "Tự động gỡ khi hết hạn khóa tài khoản", LiftKind.Expired, @event.OccurredAt);
+        AuditActorType actorType = isManualAdminUnlock && @event.ActorAdminId is { } adminId && adminId != Guid.Empty
+            ? AuditActorType.Admin
+            : AuditActorType.System;
+        Guid? actorUserId = actorType == AuditActorType.Admin ? @event.ActorAdminId : null;
 
         Result<AuditLog> auditLog = AuditLog.Create(
             Guid.NewGuid(),
-            AuditActorType.System,
-            null,
+            actorType,
+            actorUserId,
             AuditAction.AccountUnlocked,
             AuditObjectType.User,
-            sanction.TargetId,
+            @event.UserId,
+            @event.UserEmail,
+            reason,
             null,
-            "Tự động gỡ khi hết hạn khóa tài khoản",
-            null,
-            sanction.ReportId,
-            sanction.Id,
+            sanction?.ReportId,
+            sanction?.Id,
             @event.OccurredAt);
 
         if (auditLog.IsSuccess)
@@ -53,6 +88,10 @@ public sealed class AccountUnlockedEventHandler(
         }
 
         await dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
-        logger.LogInformation("Closed expired temporary lock sanction {SanctionId} for user {UserId}", sanction.Id, @event.UserId);
+        logger.LogInformation(
+            "Recorded account unlock audit for user {UserId} (SanctionId={SanctionId}, Kind={Kind})",
+            @event.UserId,
+            sanction?.Id,
+            @event.Kind);
     }
 }

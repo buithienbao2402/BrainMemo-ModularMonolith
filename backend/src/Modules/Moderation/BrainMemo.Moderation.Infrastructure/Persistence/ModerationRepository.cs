@@ -118,9 +118,18 @@ public sealed class ModerationRepository(ModerationDbContext dbContext) : IModer
         await dbContext.Sanctions.AddAsync(sanction, ct).ConfigureAwait(false);
     }
 
+    public Task<PagedListResponse<Sanction>> ListSanctionsAsync(
+        bool? active,
+        SanctionType? type,
+        int page,
+        int pageSize,
+        CancellationToken ct = default)
+        => ListSanctionsAsync(active, type, null, page, pageSize, ct);
+
     public async Task<PagedListResponse<Sanction>> ListSanctionsAsync(
         bool? active,
         SanctionType? type,
+        SanctionTargetType? targetType,
         int page,
         int pageSize,
         CancellationToken ct = default)
@@ -137,6 +146,11 @@ public sealed class ModerationRepository(ModerationDbContext dbContext) : IModer
         if (type.HasValue)
         {
             query = query.Where(s => s.SanctionType == type.Value);
+        }
+
+        if (targetType.HasValue)
+        {
+            query = query.Where(s => s.TargetType == targetType.Value);
         }
 
         int total = await query.CountAsync(ct).ConfigureAwait(false);
@@ -172,10 +186,23 @@ public sealed class ModerationRepository(ModerationDbContext dbContext) : IModer
         await dbContext.AuditLogs.AddAsync(log, ct).ConfigureAwait(false);
     }
 
+    public Task<PagedListResponse<AuditLog>> ListAuditLogsAsync(
+        AuditAction? action,
+        AuditObjectType? objectType,
+        Guid? actorUserId,
+        DateTimeOffset? from,
+        DateTimeOffset? to,
+        int page,
+        int pageSize,
+        CancellationToken ct = default)
+        => ListAuditLogsAsync(action, objectType, actorUserId, null, null, from, to, page, pageSize, ct);
+
     public async Task<PagedListResponse<AuditLog>> ListAuditLogsAsync(
         AuditAction? action,
         AuditObjectType? objectType,
         Guid? actorUserId,
+        AuditActorType? actorType,
+        string? search,
         DateTimeOffset? from,
         DateTimeOffset? to,
         int page,
@@ -197,6 +224,31 @@ public sealed class ModerationRepository(ModerationDbContext dbContext) : IModer
         if (actorUserId.HasValue)
         {
             query = query.Where(a => a.ActorUserId == actorUserId.Value);
+        }
+
+        if (actorType.HasValue)
+        {
+            query = query.Where(a => a.ActorType == actorType.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            string s = search.Trim();
+            if (Guid.TryParse(s, out Guid parsedId))
+            {
+                query = query.Where(a =>
+                    a.Id == parsedId
+                    || a.ObjectId == parsedId
+                    || a.ActorUserId == parsedId
+                    || (a.ObjectLabel != null && a.ObjectLabel.Contains(s))
+                    || a.Reason.Contains(s));
+            }
+            else
+            {
+                query = query.Where(a =>
+                    (a.ObjectLabel != null && a.ObjectLabel.Contains(s))
+                    || a.Reason.Contains(s));
+            }
         }
 
         if (from.HasValue)
@@ -232,9 +284,7 @@ public sealed class ModerationRepository(ModerationDbContext dbContext) : IModer
             .CountAsync(r => r.Status == ReportStatus.Pending && r.Source == ReportSource.User, ct)
             .ConfigureAwait(false);
 
-        int pendingAiFlags = await dbContext.Reports
-            .CountAsync(r => r.Status == ReportStatus.Pending && r.Source == ReportSource.Ai, ct)
-            .ConfigureAwait(false);
+        int pendingAiFlags = 0;
 
         int activeSanctionsCount = await dbContext.Sanctions
             .CountAsync(s => s.LiftedAt == null, ct)
@@ -293,14 +343,15 @@ public sealed class ModerationRepository(ModerationDbContext dbContext) : IModer
                 l.OccurredAt,
                 l.ActorType.ToString().ToUpperInvariant(),
                 l.ActorUserId,
-                l.Action.ToString().ToUpperInvariant(),
+                l.Action.ToCanonicalCode(),
                 l.ObjectType.ToString().ToUpperInvariant(),
                 l.ObjectId,
                 l.ObjectLabel,
                 l.Reason,
                 l.Details,
                 l.ReportId,
-                l.SanctionId))
+                l.SanctionId,
+                null))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 

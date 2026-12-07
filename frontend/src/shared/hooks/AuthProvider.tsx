@@ -45,6 +45,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [lockedAccount, setLockedAccount] = React.useState<LockedAccountDetails | null>(null);
   const [sessionExpiredVersion, setSessionExpiredVersion] = React.useState(0);
   const [tabVisible, setTabVisible] = React.useState<boolean>(() => isPageVisible());
+  const userRef = React.useRef<CurrentUser | null>(null);
+  const profileRef = React.useRef<ProfileDto | null>(null);
+
+  React.useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
+  React.useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
 
   React.useEffect(() => {
     if (typeof document === 'undefined') {
@@ -77,6 +87,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             err.status === 403 &&
             err.code === 'ACCOUNT_LOCKED'
           ) {
+            const prevUser = userRef.current;
+            const prevProfile = profileRef.current;
             clearAccessToken();
             setUser(null);
             setProfile(null);
@@ -85,6 +97,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               title: err.title,
               lockReason: err.lockReason ?? err.detail,
               lockedUntil: err.lockedUntil,
+              lockedAt: new Date().toISOString(),
+              accountCode: prevUser?.id ? `BM-${prevUser.id.slice(-6).toUpperCase()}` : null,
+              userName: prevProfile?.displayName || prevUser?.email || null,
             });
             return;
           }
@@ -103,6 +118,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setStatus('guest');
         setLockedAccount({
           title: t('errors.lockedPage.title'),
+          lockedAt: new Date().toISOString(),
+          accountCode: resolvedUser.id ? `BM-${resolvedUser.id.slice(-6).toUpperCase()}` : null,
+          userName: resolvedUser.email || null,
         });
         return;
       }
@@ -139,6 +157,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setSessionExpiredVersion((v) => v + 1);
       },
       onAccountLocked: (error) => {
+        const prevUser = userRef.current;
+        const prevProfile = profileRef.current;
         clearAccessToken();
         setUser(null);
         setProfile(null);
@@ -147,6 +167,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           title: error.title,
           lockReason: error.lockReason ?? error.detail,
           lockedUntil: error.lockedUntil,
+          lockedAt: new Date().toISOString(),
+          accountCode: prevUser?.id ? `BM-${prevUser.id.slice(-6).toUpperCase()}` : null,
+          userName: prevProfile?.displayName || prevUser?.email || null,
         });
       },
       onRateLimited: (error) => {
@@ -269,6 +292,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearAccessToken();
       setUser(null);
       setProfile(null);
+      setLockedAccount(null);
       setStatus('guest');
       queryClient.removeQueries({ queryKey: queryKeys.notifications.all });
       queryClient.removeQueries({ queryKey: queryKeys.auth.all });
