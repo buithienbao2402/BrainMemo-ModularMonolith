@@ -54,8 +54,8 @@ paths:
       tags:
         - AI
       operationId: createFlashcardJob
-      summary: Sinh flashcard (FR-AI-02) → 202. Kết quả là Block FLASHCARD trong bản nháp chương (PENDING); cần
-        sourceChapterId để biết chương đích
+      summary: Sinh flashcard (FR-AI-02) → 202. Xem trước trên resultJson trước khi chèn thành Block FLASHCARD (PENDING) vào
+        chương
       parameters:
         - $ref: "#/components/parameters/CourseId"
       requestBody:
@@ -603,6 +603,34 @@ paths:
                     final:
                       type: number
                       nullable: true
+  /courses/{courseId}/assessment/components/{blockId}/students/{userId}/score:
+    put:
+      tags:
+        - Assessment
+      operationId: setManualComponentScore
+      summary: Nhập điểm thủ công cho học viên ở một bài đánh giá
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/BlockId"
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - score
+              properties:
+                score:
+                  type: number
+                  minimum: 0
+                feedback:
+                  type: string
+                  nullable: true
+      responses:
+        "204":
+          description: OK
   /courses/{courseId}/assessment/stats:
     get:
       tags:
@@ -2418,6 +2446,9 @@ paths:
                   isCorrect:
                     type: boolean
                     nullable: true
+                  pointsEarned:
+                    type: number
+                    nullable: true
   /quiz-attempts/{id}/submit:
     post:
       tags:
@@ -3513,9 +3544,16 @@ components:
             - CHAPTER
         sourceText:
           type: string
+          nullable: true
         sourceChapterId:
           type: string
           format: uuid
+          nullable: true
+        sourceChapterIds:
+          type: array
+          items:
+            type: string
+            format: uuid
         count:
           type: integer
           minimum: 1
@@ -3545,6 +3583,15 @@ components:
             - COMPLETED
             - FAILED
         resultCount:
+          type: integer
+          nullable: true
+        resultJson:
+          type: string
+          nullable: true
+        modelName:
+          type: string
+          nullable: true
+        durationMs:
           type: integer
           nullable: true
         errorMessage:
@@ -3956,10 +4003,15 @@ components:
           type: boolean
         shuffleOptions:
           type: boolean
+        allowReview:
+          type: boolean
         password:
           type: string
           writeOnly: true
           nullable: true
+        clearPassword:
+          type: boolean
+          writeOnly: true
         hasPassword:
           type: boolean
           readOnly: true
@@ -4022,6 +4074,24 @@ components:
         restoredFromVersionNo:
           type: integer
           nullable: true
+    QuestionSettingsDto:
+      type: object
+      properties:
+        caseSensitiveBlanks:
+          type: array
+          items:
+            type: integer
+        distractors:
+          type: array
+          items:
+            type: string
+        partialCredit:
+          type: boolean
+        shuffleRight:
+          type: boolean
+        maxLength:
+          type: integer
+          nullable: true
     QuestionUpsert:
       type: object
       required:
@@ -4051,6 +4121,8 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/QuestionOption"
+        settings:
+          $ref: "#/components/schemas/QuestionSettingsDto"
     QuestionOption:
       type: object
       properties:
@@ -4106,6 +4178,15 @@ components:
         extendedCloseAt:
           type: string
           format: date-time
+          nullable: true
+        reason:
+          type: string
+          nullable: true
+        userFullName:
+          type: string
+          nullable: true
+        userEmail:
+          type: string
           nullable: true
     ResourceDto:
       type: object
@@ -4450,8 +4531,81 @@ components:
                   type: object
               question:
                 type: object
+                properties:
+                  blockId:
+                    type: string
+                    format: uuid
+                  questionId:
+                    type: string
+                    format: uuid
+                  questionType:
+                    $ref: "#/components/schemas/QuestionType"
+                  stem:
+                    type: string
+                  allowMultiple:
+                    type: boolean
+                  defaultPoints:
+                    type: number
+                  distractors:
+                    type: array
+                    items:
+                      type: string
+                  options:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        position:
+                          type: integer
+                        content:
+                          type: string
+                        matchContent:
+                          type: string
+                          nullable: true
+                        blankNo:
+                          type: integer
+                          nullable: true
               quizSummary:
                 type: object
+                properties:
+                  quizBlockId:
+                    type: string
+                    format: uuid
+                  title:
+                    type: string
+                    nullable: true
+                  questionCount:
+                    type: integer
+                  openAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  closeAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  timeLimitMinutes:
+                    type: integer
+                    nullable: true
+                  maxAttempts:
+                    type: integer
+                    nullable: true
+                  passScore:
+                    type: number
+                    nullable: true
+                  hasPassword:
+                    type: boolean
+                  resultDisplay:
+                    type: string
+                  shuffleQuestions:
+                    type: boolean
+                  shuffleOptions:
+                    type: boolean
+                  allowReview:
+                    type: boolean
               assignmentSummary:
                 type: object
     ProgressDto:
@@ -4489,29 +4643,22 @@ components:
           nullable: true
     AnswerPayload:
       type: object
-      description: "Đúng một trong: selectedOptionIds[] | bool | blanks[] | pairs[{leftId,rightId}] | text"
+      description: Gửi selectedOptionIds[] (MC/TF), textAnswer (FILL_BLANK/SHORT_ESSAY/ESSAY), hoặc matches (MATCHING)
       properties:
         selectedOptionIds:
           type: array
           items:
             type: string
-        bool:
-          type: boolean
-        blanks:
-          type: array
-          items:
-            type: string
-        pairs:
-          type: array
-          items:
-            type: object
-            properties:
-              leftId:
-                type: string
-              rightId:
-                type: string
-        text:
+            format: uuid
+          nullable: true
+        textAnswer:
           type: string
+          nullable: true
+        matches:
+          type: object
+          additionalProperties:
+            type: string
+          nullable: true
     QuizAttemptDto:
       type: object
       properties:
@@ -4520,6 +4667,10 @@ components:
           format: uuid
         quizBlockId:
           type: string
+          format: uuid
+        courseId:
+          type: string
+          format: uuid
         attemptNo:
           type: integer
         status:
@@ -4535,9 +4686,10 @@ components:
         deadlineAt:
           type: string
           format: date-time
-        serverNow:
+        submittedAt:
           type: string
           format: date-time
+          nullable: true
         totalScore:
           type: number
           nullable: true
@@ -4548,22 +4700,74 @@ components:
           items:
             type: object
             properties:
-              questionId:
+              id:
                 type: string
+                format: uuid
               position:
                 type: integer
               questionType:
                 $ref: "#/components/schemas/QuestionType"
               stem:
                 type: string
+              maxPoints:
+                type: number
+              allowMultiple:
+                type: boolean
               options:
                 type: array
                 items:
                   type: object
-              maxPoints:
-                type: number
-              answer:
-                $ref: "#/components/schemas/AnswerPayload"
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                    position:
+                      type: integer
+                    content:
+                      type: string
+                    matchContent:
+                      type: string
+                      nullable: true
+                    blankNo:
+                      type: integer
+                      nullable: true
+                    isCorrect:
+                      type: boolean
+                      nullable: true
+              explanation:
+                type: string
+                nullable: true
+              referenceAnswer:
+                type: string
+                nullable: true
+              studentAnswer:
+                type: object
+                nullable: true
+                properties:
+                  selectedOptionIds:
+                    type: array
+                    items:
+                      type: string
+                      format: uuid
+                    nullable: true
+                  textAnswer:
+                    type: string
+                    nullable: true
+                  matches:
+                    type: object
+                    additionalProperties:
+                      type: string
+                    nullable: true
+                  isCorrect:
+                    type: boolean
+                    nullable: true
+                  pointsEarned:
+                    type: number
+                    nullable: true
+                  answeredAt:
+                    type: string
+                    format: date-time
+                    nullable: true
     QuizResultDto:
       type: object
       properties:

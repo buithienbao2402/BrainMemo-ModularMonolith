@@ -1,6 +1,6 @@
 -- =====================================================================
 -- BRAINMEMO LMS - SCHEMA MYSQL 8.0
--- Kien truc: Modular Monolith, mot database, 10 module, 58 bang
+-- Kien truc: Modular Monolith, mot database, 10 module + sys_setting, 59 bang
 -- Quy uoc:
 --   * PK UUIDv7 BINARY(16) do ung dung sinh
 --   * Khong co FK vat ly xuyen module; chi FK giua cac bang cung module
@@ -144,6 +144,7 @@ CREATE TABLE mod_report (
   reason_code          VARCHAR(30)   NOT NULL,
   description          TEXT          NULL,
   target_snapshot      TEXT          NULL,
+  ai_score             DECIMAL(5,4)  NULL DEFAULT NULL,
   status               ENUM('PENDING','ACCEPTED','REJECTED') NOT NULL DEFAULT 'PENDING',
   resolution_reason    VARCHAR(1000) NULL DEFAULT NULL,
   resolved_by_user_id  BINARY(16)    NULL DEFAULT NULL COMMENT 'logical ref idn_user.id (Admin)',
@@ -306,16 +307,23 @@ CREATE TABLE crs_course (
   name              VARCHAR(200) NOT NULL,
   description       TEXT         NULL,
   cover_storage_key VARCHAR(500) NULL DEFAULT NULL,
-  access_mode       ENUM('PUBLIC','PRIVATE','ONLY_ME') NOT NULL,
-  status            ENUM('UPDATING','COMPLETED','PAUSED') NOT NULL DEFAULT 'UPDATING',
-  hidden_at         DATETIME(3)  NULL DEFAULT NULL,
-  hidden_sanction_id BINARY(16)  NULL DEFAULT NULL COMMENT 'logical ref mod_sanction.id',
-  deleted_at        DATETIME(3)  NULL DEFAULT NULL,
-  revision          INT UNSIGNED NOT NULL DEFAULT 1,
-  created_at        DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  updated_at        DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT 'ung dung dat, khong tu cap nhat',
+  access_mode             ENUM('PUBLIC','PRIVATE','ONLY_ME') NOT NULL,
+  status                  ENUM('UPDATING','COMPLETED','PAUSED') NOT NULL DEFAULT 'UPDATING',
+  publish_status          ENUM('DRAFT','PENDING_APPROVAL','PUBLISHED','REJECTED') NOT NULL DEFAULT 'DRAFT',
+  submitted_for_review_at DATETIME(3)  NULL DEFAULT NULL,
+  published_at            DATETIME(3)  NULL DEFAULT NULL,
+  rejection_reason        VARCHAR(1000) NULL DEFAULT NULL,
+  reviewed_by_admin_id    BINARY(16)   NULL DEFAULT NULL COMMENT 'logical ref idn_user.id',
+  reviewed_at             DATETIME(3)  NULL DEFAULT NULL,
+  hidden_at               DATETIME(3)  NULL DEFAULT NULL,
+  hidden_sanction_id      BINARY(16)   NULL DEFAULT NULL COMMENT 'logical ref mod_sanction.id',
+  deleted_at              DATETIME(3)  NULL DEFAULT NULL,
+  revision                INT UNSIGNED NOT NULL DEFAULT 1,
+  created_at              DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at              DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT 'ung dung dat, khong tu cap nhat',
   PRIMARY KEY (id),
   KEY ix_crs_course_owner (owner_user_id, deleted_at, created_at),
+  KEY ix_crs_course_publish_status (publish_status, deleted_at, created_at),
   CONSTRAINT ck_crs_course_hidden CHECK ((hidden_at IS NULL) = (hidden_sanction_id IS NULL)),
   CONSTRAINT ck_crs_course_only_me_not_hidden CHECK (access_mode <> 'ONLY_ME' OR hidden_at IS NULL)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -494,6 +502,7 @@ CREATE TABLE cnt_question (
   origin           ENUM('MANUAL','AI') NOT NULL DEFAULT 'MANUAL',
   ai_job_id        BINARY(16)        NULL DEFAULT NULL COMMENT 'logical ref ai_generation_job.id',
   ai_item_no       SMALLINT UNSIGNED NULL DEFAULT NULL,
+  settings_json    TEXT              NULL DEFAULT NULL,
   created_at       DATETIME(3)       NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at       DATETIME(3)       NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
@@ -584,6 +593,7 @@ CREATE TABLE cnt_quiz_config (
   shuffle_questions BOOLEAN           NOT NULL DEFAULT FALSE,
   shuffle_options   BOOLEAN           NOT NULL DEFAULT FALSE,
   password_hash     VARCHAR(100)      NULL DEFAULT NULL,
+  allow_review      BOOLEAN           NOT NULL DEFAULT TRUE,
   updated_at        DATETIME(3)       NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (block_id),
   CONSTRAINT fk_cnt_quiz_config_block FOREIGN KEY (block_id) REFERENCES cnt_block (id) ON DELETE CASCADE,
@@ -641,6 +651,7 @@ CREATE TABLE cnt_quiz_exception (
   extra_minutes     SMALLINT UNSIGNED NULL DEFAULT NULL,
   extra_attempts    SMALLINT UNSIGNED NULL DEFAULT NULL,
   extended_close_at DATETIME(3)       NULL DEFAULT NULL,
+  reason            VARCHAR(200)      NULL DEFAULT NULL,
   created_at        DATETIME(3)       NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at        DATETIME(3)       NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
@@ -702,21 +713,27 @@ CREATE TABLE lrn_bookmark (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE lrn_comment (
-  id                BINARY(16)  NOT NULL,
-  course_id         BINARY(16)  NOT NULL COMMENT 'logical ref crs_course.id',
-  chapter_id        BINARY(16)  NULL DEFAULT NULL COMMENT 'NULL = cap khoa',
-  user_id           BINARY(16)  NOT NULL COMMENT 'tac gia, logical ref idn_user.id',
-  parent_comment_id BINARY(16)  NULL DEFAULT NULL,
-  content           TEXT        NOT NULL,
-  is_pinned         BOOLEAN     NOT NULL DEFAULT FALSE,
-  pinned_at         DATETIME(3) NULL DEFAULT NULL,
-  pinned_by_user_id BINARY(16)  NULL DEFAULT NULL,
-  edited_at         DATETIME(3) NULL DEFAULT NULL,
-  deleted_at        DATETIME(3) NULL DEFAULT NULL,
-  created_at        DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  updated_at        DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  id                  BINARY(16)   NOT NULL,
+  course_id           BINARY(16)   NOT NULL COMMENT 'logical ref crs_course.id',
+  chapter_id          BINARY(16)   NULL DEFAULT NULL COMMENT 'logical ref cnt_chapter.id (bat buoc cho Lesson Q&A)',
+  block_id            BINARY(16)   NULL DEFAULT NULL COMMENT 'tuy chon logical ref cnt_block.id',
+  user_id             BINARY(16)   NOT NULL COMMENT 'tac gia, logical ref idn_user.id',
+  parent_comment_id   BINARY(16)   NULL DEFAULT NULL,
+  title               VARCHAR(255) NULL DEFAULT NULL COMMENT 'tieu de cau hoi (chi cau hoi goc)',
+  content             TEXT         NOT NULL,
+  is_resolved         BOOLEAN      NOT NULL DEFAULT FALSE,
+  resolved_at         DATETIME(3)  NULL DEFAULT NULL,
+  resolved_by_user_id BINARY(16)   NULL DEFAULT NULL,
+  resolved_comment_id BINARY(16)   NULL DEFAULT NULL,
+  is_pinned           BOOLEAN      NOT NULL DEFAULT FALSE,
+  pinned_at           DATETIME(3)  NULL DEFAULT NULL,
+  pinned_by_user_id   BINARY(16)   NULL DEFAULT NULL,
+  edited_at           DATETIME(3)  NULL DEFAULT NULL,
+  deleted_at          DATETIME(3)  NULL DEFAULT NULL,
+  created_at          DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at          DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
-  KEY ix_lrn_comment_course_chapter (course_id, chapter_id, deleted_at, created_at),
+  KEY ix_lrn_comment_course_chapter (course_id, chapter_id, deleted_at, is_resolved, created_at),
   KEY ix_lrn_comment_parent (parent_comment_id, created_at),
   KEY ix_lrn_comment_pinned (course_id, is_pinned, deleted_at),
   CONSTRAINT fk_lrn_comment_parent FOREIGN KEY (parent_comment_id) REFERENCES lrn_comment (id) ON DELETE RESTRICT,
@@ -892,7 +909,8 @@ CREATE TABLE ast_grade_record (
   created_at           DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at           DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
-  UNIQUE KEY uk_ast_grade_raw (user_id, component_id, record_type, source_attempt_id, source_submission_id),
+  UNIQUE KEY uk_ast_grade_source_attempt (source_attempt_id),
+  UNIQUE KEY uk_ast_grade_source_submission (source_submission_id),
   UNIQUE KEY uk_ast_grade_final (user_id, component_id, final_marker),
   KEY ix_ast_grade_gradebook (course_id, user_id, record_type),
   KEY ix_ast_grade_stats (component_id, record_type, score),
@@ -1008,6 +1026,9 @@ CREATE TABLE ai_generation_job (
   generation_params JSON         NOT NULL,
   status            ENUM('PENDING','RUNNING','COMPLETED','FAILED') NOT NULL DEFAULT 'PENDING',
   result_count      INT UNSIGNED NULL DEFAULT NULL,
+  result_json       MEDIUMTEXT   NULL DEFAULT NULL,
+  model_name        VARCHAR(100) NULL DEFAULT NULL,
+  duration_ms       INT UNSIGNED NULL DEFAULT NULL,
   error_message     VARCHAR(500) NULL DEFAULT NULL,
   started_at        DATETIME(3)  NULL DEFAULT NULL,
   completed_at      DATETIME(3)  NULL DEFAULT NULL,
@@ -1015,33 +1036,7 @@ CREATE TABLE ai_generation_job (
   PRIMARY KEY (id),
   KEY ix_ai_job_user (user_id, created_at),
   KEY ix_ai_job_status (status, created_at),
-  CONSTRAINT ck_ai_job_pasted CHECK ((source_kind = 'PASTED_TEXT') =
-      (source_text IS NOT NULL AND source_chapter_id IS NULL)),
-  CONSTRAINT ck_ai_job_chapter CHECK ((source_kind = 'CHAPTER') =
-      (source_chapter_id IS NOT NULL AND source_text IS NULL)),
   CONSTRAINT ck_ai_job_completed CHECK (status <> 'COMPLETED' OR (result_count IS NOT NULL AND completed_at IS NOT NULL))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
-CREATE TABLE ai_moderation_scan_log (
-  id                   BINARY(16)    NOT NULL,
-  scan_type            ENUM('COMMENT','COURSE_NAME','COURSE_DESCRIPTION') NOT NULL,
-  target_id            BINARY(16)    NOT NULL COMMENT 'logical ref lrn_comment.id or crs_course.id',
-  target_course_id     BINARY(16)    NULL DEFAULT NULL COMMENT 'logical ref crs_course.id',
-  content_snapshot     TEXT          NOT NULL,
-  model_name           VARCHAR(50)   NOT NULL DEFAULT 'PhoBERT',
-  model_version        VARCHAR(50)   NULL DEFAULT NULL,
-  score                DECIMAL(5,4)  NULL DEFAULT NULL,
-  threshold_used       DECIMAL(5,4)  NULL DEFAULT NULL,
-  flagged              BOOLEAN       NOT NULL DEFAULT FALSE,
-  moderation_report_id BINARY(16)    NULL DEFAULT NULL COMMENT 'logical ref mod_report.id',
-  scanned_at           DATETIME(3)   NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  error_message        VARCHAR(500)  NULL DEFAULT NULL,
-  PRIMARY KEY (id),
-  KEY ix_ai_scan_target (scan_type, target_id, scanned_at),
-  KEY ix_ai_scan_flagged (flagged, moderation_report_id, scanned_at),
-  KEY ix_ai_scan_course (target_course_id),
-  CONSTRAINT ck_ai_scan_flagged_score CHECK (flagged = FALSE OR score IS NOT NULL),
-  CONSTRAINT ck_ai_scan_report_flagged CHECK (moderation_report_id IS NULL OR flagged = TRUE)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE ai_user_daily_quota (
@@ -1058,5 +1053,57 @@ CREATE TABLE ai_user_daily_quota (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- =======================================
--- KET THUC: 58 bang / 10 module
+-- MODULE 11: MESSAGING (msg_) - 2 bang
+-- =======================================
+
+CREATE TABLE msg_conversation (
+  id                   BINARY(16)   NOT NULL,
+  course_id            BINARY(16)   NOT NULL COMMENT 'logical ref crs_course.id',
+  student_user_id      BINARY(16)   NOT NULL COMMENT 'logical ref idn_user.id',
+  instructor_user_id   BINARY(16)   NOT NULL COMMENT 'logical ref idn_user.id',
+  last_message_at      DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  last_message_preview VARCHAR(255) NULL DEFAULT NULL,
+  created_at           DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at           DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_msg_conv_course_student_instructor (course_id, student_user_id, instructor_user_id),
+  KEY ix_msg_conv_student (student_user_id, last_message_at),
+  KEY ix_msg_conv_instructor (instructor_user_id, last_message_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE msg_message (
+  id                     BINARY(16)   NOT NULL,
+  conversation_id        BINARY(16)   NOT NULL,
+  sender_user_id         BINARY(16)   NOT NULL COMMENT 'logical ref idn_user.id',
+  content                TEXT         NOT NULL,
+  attachment_storage_key VARCHAR(500) NULL DEFAULT NULL,
+  read_at                DATETIME(3)  NULL DEFAULT NULL,
+  created_at             DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (id),
+  KEY ix_msg_message_conv_time (conversation_id, created_at),
+  KEY ix_msg_message_unread (conversation_id, sender_user_id, read_at),
+  CONSTRAINT fk_msg_message_conv FOREIGN KEY (conversation_id) REFERENCES msg_conversation (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE msg_user_block (
+  blocker_user_id BINARY(16)  NOT NULL,
+  blocked_user_id BINARY(16)  NOT NULL,
+  created_at      DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (blocker_user_id, blocked_user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- =======================================
+-- SYSTEM SETTINGS (sys_) - 1 bang (DEC-12)
+-- =======================================
+
+CREATE TABLE sys_setting (
+  `key`      VARCHAR(100) NOT NULL,
+  value      JSON         NOT NULL,
+  updated_by BINARY(16)   NULL DEFAULT NULL COMMENT 'logical ref idn_user.id, NULL = seed',
+  updated_at DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- =======================================
+-- KET THUC: 60 bang / 11 module + sys_setting
 -- =======================================
