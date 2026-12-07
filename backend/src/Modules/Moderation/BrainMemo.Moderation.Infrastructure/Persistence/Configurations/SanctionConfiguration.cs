@@ -73,5 +73,10 @@ public sealed class SanctionConfiguration : IEntityTypeConfiguration<Sanction>
         builder.HasIndex(s => new { s.TargetType, s.TargetId });
         builder.HasIndex(s => s.ReportId);
         builder.HasIndex(s => s.ExpiresAt);
+
+        builder.HasOne<Report>()
+            .WithMany()
+            .HasForeignKey(s => s.ReportId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

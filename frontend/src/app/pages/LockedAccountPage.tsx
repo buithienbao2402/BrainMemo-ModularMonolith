@@ -1,15 +1,20 @@
+import * as React from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/shared/hooks';
+import { useToast } from '@/shared/ui';
 import logoDark from '@/assets/brand/logo-dark.png';
 import logoLight from '@/assets/brand/logo-light.png';
 import { TemporaryLockedView } from './locked/TemporaryLockedView';
 import { PermanentLockedView } from './locked/PermanentLockedView';
 import { SiteFooter } from '@/app/layouts/SiteFooter';
+import { LOCKED_RETURN_TO_STORAGE_KEY, clearLockedReturnTo } from '@/app/RouterRootShell';
 
 export function LockedAccountPage() {
-  const { lockedAccount, clearLockedAccount, logout, user, profile } = useAuth();
+  const { lockedAccount, clearLockedAccount, refreshAuthSession, logout, user, profile } = useAuth();
+  const { pushToast } = useToast();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const [checkingUnlock, setCheckingUnlock] = React.useState(false);
 
   const queryType = searchParams.get('type');
 
@@ -21,20 +26,68 @@ export function LockedAccountPage() {
         ? false
         : !lockedAccount?.lockedUntil;
 
+  const getReturnTarget = () => {
+    try {
+      const saved = window.sessionStorage.getItem(LOCKED_RETURN_TO_STORAGE_KEY);
+      if (saved && saved.startsWith('/') && !saved.startsWith('//') && !saved.startsWith('/locked')) {
+        return saved;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return '/';
+  };
+
   const handleLogout = async () => {
+    const returnTo = getReturnTarget();
     clearLockedAccount();
+    clearLockedReturnTo();
     try {
       await logout();
     } catch {
       // Ignore network errors on logout to ensure clean redirect
     }
-    navigate('/login');
+    navigate(returnTo && returnTo !== '/' ? `/login?next=${encodeURIComponent(returnTo)}` : '/login', {
+      replace: true,
+    });
+  };
+
+  const handleRetryUnlock = async () => {
+    setCheckingUnlock(true);
+    try {
+      const ok = await refreshAuthSession();
+      const returnTo = getReturnTarget();
+      if (ok) {
+        clearLockedAccount();
+        clearLockedReturnTo();
+        navigate(returnTo, { replace: true });
+        return;
+      }
+      // Session was revoked when locked -> send user back to login with preserved return target
+      clearLockedAccount();
+      clearLockedReturnTo();
+      pushToast({
+        title: 'Vui lòng đăng nhập lại',
+        description: 'Nếu tài khoản đã được quản trị viên mở khóa, hãy đăng nhập lại để quay về trang trước.',
+        tone: 'default',
+      });
+      navigate(returnTo && returnTo !== '/' ? `/login?next=${encodeURIComponent(returnTo)}` : '/login', {
+        replace: true,
+      });
+    } finally {
+      setCheckingUnlock(false);
+    }
   };
 
   const accountCode =
+    lockedAccount?.accountCode ||
     (user as any)?.accountCode ||
     (user?.id ? `BM-${user.id.slice(-6).toUpperCase()}` : undefined);
-  const userName = profile?.displayName || (user as any)?.name || user?.email;
+  const userName =
+    lockedAccount?.userName ||
+    profile?.displayName ||
+    (user as any)?.name ||
+    user?.email;
 
   return (
     <div className="flex min-h-screen flex-col justify-between bg-background text-foreground selection:bg-primary/20">
@@ -71,6 +124,8 @@ export function LockedAccountPage() {
               data={lockedAccount}
               accountCode={accountCode}
               userName={userName}
+              onRetryUnlock={handleRetryUnlock}
+              checkingUnlock={checkingUnlock}
               onLogout={handleLogout}
             />
           ) : (
@@ -78,6 +133,8 @@ export function LockedAccountPage() {
               data={lockedAccount}
               accountCode={accountCode}
               userName={userName}
+              onRetryUnlock={handleRetryUnlock}
+              checkingUnlock={checkingUnlock}
               onLogout={handleLogout}
             />
           )}

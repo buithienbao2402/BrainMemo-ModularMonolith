@@ -1,10 +1,9 @@
 import { Link } from 'react-router-dom';
 import {
-  Bot,
   Clock,
   EyeOff,
   Scissors,
-  Settings,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   useModerationDashboard,
@@ -56,7 +55,6 @@ export function AdminDashboardPage() {
   }
 
   const pendingReportsCount = data.pendingReportsCount ?? data.pendingReports ?? 0;
-  const pendingAiFlagsCount = data.pendingAiFlagsCount ?? 0;
   const pendingCourseReviewsCount =
     data.pendingCourseReviewsCount ?? data.pendingCourseReviews ?? 0;
   const lockedUsers = data.lockedUsers ?? [];
@@ -98,20 +96,20 @@ export function AdminDashboardPage() {
         </Link>
 
         <Link
-          to="/admin/reports?source=AI"
+          to="/admin/course-reviews"
           className="group rounded-2xl border border-[#23232e] bg-[#16161d] p-5 sm:p-6 flex flex-col justify-between hover:border-zinc-700 transition-colors shadow-sm"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold tracking-wider text-zinc-400 uppercase">
-              Cờ AI chờ xử lý
+              Khóa học chờ duyệt
             </span>
             <div className="w-5 h-5 rounded bg-[#352115] border border-[#ea580c]/50 text-[#f97316] flex items-center justify-center" aria-hidden="true">
-              <Bot className="w-3.5 h-3.5" />
+              <ShieldCheck className="w-3.5 h-3.5" />
             </div>
           </div>
           <div className="mt-4">
             <div className="text-4xl font-extrabold text-white tracking-tight">
-              {pendingAiFlagsCount}
+              {pendingCourseReviewsCount}
             </div>
             <div className="w-14 h-1 bg-[#f97316] rounded-full mt-3" />
           </div>
@@ -154,7 +152,7 @@ export function AdminDashboardPage() {
 
       {/* Row 2: 2 Columns */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column: Hàng đợi Báo cáo & Cờ AI chờ xử lý */}
+        {/* Left Column: Hàng đợi Báo cáo chờ xử lý */}
         <div className="lg:col-span-7 rounded-2xl border border-[#23232e] bg-[#16161d] p-6 space-y-5">
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
@@ -178,16 +176,9 @@ export function AdminDashboardPage() {
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2 flex-wrap">
-                      {(item.source as string) === 'AI' ? (
-                        <span className="inline-flex items-center gap-1 bg-[#3a2214] text-[#fb923c] border border-[#ea580c]/40 text-xs px-2.5 py-0.5 rounded font-medium">
-                          <Settings className="w-3 h-3" aria-hidden="true" />
-                          AI
-                        </span>
-                      ) : (
-                        <span className="bg-[#182338] text-[#60a5fa] border border-[#2563eb]/40 text-xs px-2.5 py-0.5 rounded font-medium">
-                          Người dùng
-                        </span>
-                      )}
+                      <span className="bg-[#182338] text-[#60a5fa] border border-[#2563eb]/40 text-xs px-2.5 py-0.5 rounded font-medium">
+                        Người dùng
+                      </span>
                       <span className="bg-[#24242e] text-zinc-300 border border-zinc-700/60 text-xs px-2.5 py-0.5 rounded font-medium">
                         {item.targetType}
                       </span>
@@ -206,7 +197,7 @@ export function AdminDashboardPage() {
                   </div>
 
                   <p className="text-zinc-200 text-sm leading-relaxed mt-2.5">
-                    {item.description || item.reason}
+                    {item.description || item.reasonCode || item.reason || '-'}
                   </p>
                 </div>
               ))}
@@ -233,6 +224,8 @@ export function AdminDashboardPage() {
             <div className="space-y-4">
               {lockedUsers.map((acc, idx) => {
                 const isPermanent = acc.type?.includes('PERMANENT') || !acc.expiresAt;
+                const displayIdentity =
+                  acc.email || acc.displayName || acc.subjectUserId || acc.targetId || 'Người dùng';
                 return (
                   <div
                     key={acc.id || idx}
@@ -241,7 +234,7 @@ export function AdminDashboardPage() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="font-semibold text-sm text-white truncate">
-                          {acc.subjectUserId || acc.targetId || 'Người dùng'}
+                          {displayIdentity}
                         </span>
                         <span
                           className={`text-[11px] px-2 py-0.5 rounded font-medium border ${
@@ -254,7 +247,7 @@ export function AdminDashboardPage() {
                         </span>
                       </div>
                       <div className="text-xs mt-1 text-zinc-400 truncate">
-                        <span>{acc.reason || 'Vi phạm quy định'}</span>
+                        <span>{acc.reason || 'Khóa bởi quản trị viên'}</span>
                         {acc.expiresAt && (
                           <>
                             <span className="mx-1.5">•</span>
@@ -267,7 +260,7 @@ export function AdminDashboardPage() {
                     </div>
 
                     <Link
-                      to="/admin/users"
+                      to="/admin/users?status=LOCKED"
                       className="shrink-0 bg-[#22222a] hover:bg-[#2c2c36] text-zinc-200 border border-zinc-700/60 text-xs px-3.5 py-1.5 rounded-lg transition-colors font-medium"
                     >
                       Quản lý

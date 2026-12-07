@@ -14,6 +14,7 @@
     <ProjectReference Include="..\..\src\Modules\Notification\BrainMemo.Notification.Infrastructure\BrainMemo.Notification.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Modules\Notification\BrainMemo.Notification.Api\BrainMemo.Notification.Api.csproj" />
     <ProjectReference Include="..\..\src\Modules\Identity\BrainMemo.Identity.Contracts\BrainMemo.Identity.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Moderation\BrainMemo.Moderation.Contracts\BrainMemo.Moderation.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

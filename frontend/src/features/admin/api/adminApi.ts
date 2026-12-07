@@ -1,10 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient, unwrapApi } from '@/shared/api';
-import type { PagedListResponse } from '@/features/moderation/types';
 import type {
   AdminLockUserRequest,
   AdminUnlockUserRequest,
-  AdminUserSummary,
+  AdminUserListResponse,
   CreateAnnouncementRequest,
 } from '../types';
 
@@ -17,15 +16,24 @@ export const adminQueryKeys = {
 export function useAdminUsers(params?: {
   search?: string;
   status?: string;
+  role?: string;
   page?: number;
   pageSize?: number;
 }) {
   return useQuery({
     queryKey: adminQueryKeys.users(params),
-    queryFn: async (): Promise<PagedListResponse<AdminUserSummary>> => {
+    queryFn: async (): Promise<AdminUserListResponse> => {
       return unwrapApi(
         (apiClient as any).GET('/admin/users', {
-          params: { query: params },
+          params: {
+            query: {
+              q: params?.search,
+              status: params?.status,
+              role: params?.role,
+              page: params?.page,
+              pageSize: params?.pageSize,
+            },
+          },
         }),
       );
     },
@@ -37,13 +45,14 @@ export function useGrantAdmin() {
   return useMutation({
     mutationFn: async (userId: string): Promise<void> => {
       return unwrapApi(
-        (apiClient as any).POST('/admin/users/{id}/grant-admin', {
-          params: { path: { id: userId } },
+        (apiClient as any).PUT('/admin/users/{userId}/admin-role', {
+          params: { path: { userId } },
         }),
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: adminQueryKeys.users() });
+      queryClient.invalidateQueries({ queryKey: adminQueryKeys.all });
+      queryClient.invalidateQueries({ queryKey: ['moderation'] });
     },
   });
 }
@@ -53,47 +62,50 @@ export function useRevokeAdmin() {
   return useMutation({
     mutationFn: async (userId: string): Promise<void> => {
       return unwrapApi(
-        (apiClient as any).POST('/admin/users/{id}/revoke-admin', {
-          params: { path: { id: userId } },
+        (apiClient as any).DELETE('/admin/users/{userId}/admin-role', {
+          params: { path: { userId } },
         }),
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: adminQueryKeys.users() });
+      queryClient.invalidateQueries({ queryKey: adminQueryKeys.all });
+      queryClient.invalidateQueries({ queryKey: ['moderation'] });
     },
   });
 }
 
-export function useLockUser(userId: string) {
+export function useLockUser() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: AdminLockUserRequest): Promise<void> => {
+    mutationFn: async ({ userId, ...payload }: AdminLockUserRequest & { userId: string }): Promise<void> => {
       return unwrapApi(
-        (apiClient as any).POST('/admin/users/{id}/lock', {
-          params: { path: { id: userId } },
+        (apiClient as any).PUT('/admin/users/{userId}/lock', {
+          params: { path: { userId } },
           body: payload,
         }),
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: adminQueryKeys.users() });
+      queryClient.invalidateQueries({ queryKey: adminQueryKeys.all });
+      queryClient.invalidateQueries({ queryKey: ['moderation'] });
     },
   });
 }
 
-export function useUnlockUser(userId: string) {
+export function useUnlockUser() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: AdminUnlockUserRequest): Promise<void> => {
+    mutationFn: async ({ userId, ...payload }: AdminUnlockUserRequest & { userId: string }): Promise<void> => {
       return unwrapApi(
-        (apiClient as any).POST('/admin/users/{id}/unlock', {
-          params: { path: { id: userId } },
+        (apiClient as any).PUT('/admin/users/{userId}/unlock', {
+          params: { path: { userId } },
           body: payload,
         }),
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: adminQueryKeys.users() });
+      queryClient.invalidateQueries({ queryKey: adminQueryKeys.all });
+      queryClient.invalidateQueries({ queryKey: ['moderation'] });
     },
   });
 }

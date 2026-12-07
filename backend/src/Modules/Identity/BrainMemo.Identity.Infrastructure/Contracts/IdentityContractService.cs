@@ -221,7 +221,7 @@ internal sealed class IdentityContractService(
         return userId;
     }
 
-    public async Task<Result> LockAccount(
+    public Task<Result> LockAccount(
         Guid userId,
         LockType type,
         DateTimeOffset? until,
@@ -229,6 +229,27 @@ internal sealed class IdentityContractService(
         Guid sanctionId,
         Guid actorAdminId,
         CancellationToken ct = default)
+        => LockAccountCoreAsync(userId, type, until, reason, sanctionId, actorAdminId, fromDirectAdmin: false, ct);
+
+    public Task<Result> LockAccountByAdmin(
+        Guid userId,
+        LockType type,
+        DateTimeOffset? until,
+        string reason,
+        Guid sanctionId,
+        Guid actorAdminId,
+        CancellationToken ct = default)
+        => LockAccountCoreAsync(userId, type, until, reason, sanctionId, actorAdminId, fromDirectAdmin: true, ct);
+
+    private async Task<Result> LockAccountCoreAsync(
+        Guid userId,
+        LockType type,
+        DateTimeOffset? until,
+        string reason,
+        Guid sanctionId,
+        Guid actorAdminId,
+        bool fromDirectAdmin,
+        CancellationToken ct)
     {
         DateTimeOffset utcNow = clock.UtcNow;
         Result validationResult = ValidateLockInputs(userId, type, until, reason, sanctionId, actorAdminId, utcNow);
@@ -251,6 +272,8 @@ internal sealed class IdentityContractService(
                     until,
                     reason,
                     sanctionId,
+                    actorAdminId,
+                    fromDirectAdmin,
                     utcNow,
                     isOwnedTransaction: false,
                     ct)
@@ -264,6 +287,8 @@ internal sealed class IdentityContractService(
                         until,
                         reason,
                         sanctionId,
+                        actorAdminId,
+                        fromDirectAdmin,
                         utcNow,
                         ct)
                     .ConfigureAwait(false),
@@ -271,11 +296,26 @@ internal sealed class IdentityContractService(
             .ConfigureAwait(false);
     }
 
-    public async Task<Result> UnlockAccount(
+    public Task<Result> UnlockAccount(
         Guid userId,
         string reason,
         Guid actorAdminId,
         CancellationToken ct = default)
+        => UnlockAccountCoreAsync(userId, reason, actorAdminId, fromDirectAdmin: false, ct);
+
+    public Task<Result> UnlockAccountByAdmin(
+        Guid userId,
+        string reason,
+        Guid actorAdminId,
+        CancellationToken ct = default)
+        => UnlockAccountCoreAsync(userId, reason, actorAdminId, fromDirectAdmin: true, ct);
+
+    private async Task<Result> UnlockAccountCoreAsync(
+        Guid userId,
+        string reason,
+        Guid actorAdminId,
+        bool fromDirectAdmin,
+        CancellationToken ct)
     {
         if (userId == Guid.Empty)
         {
@@ -297,13 +337,13 @@ internal sealed class IdentityContractService(
 
         if (isAmbient)
         {
-            return await ExecuteUnlockAttemptAsync(userId, utcNow, isOwnedTransaction: false, ct)
+            return await ExecuteUnlockAttemptAsync(userId, actorAdminId, reason.Trim(), fromDirectAdmin, utcNow, isOwnedTransaction: false, ct)
                 .ConfigureAwait(false);
         }
 
         if (!dbContext.Database.IsRelational())
         {
-            return await ExecuteUnlockAttemptAsync(userId, utcNow, isOwnedTransaction: false, ct)
+            return await ExecuteUnlockAttemptAsync(userId, actorAdminId, reason.Trim(), fromDirectAdmin, utcNow, isOwnedTransaction: false, ct)
                 .ConfigureAwait(false);
         }
 
@@ -313,7 +353,7 @@ internal sealed class IdentityContractService(
 
         try
         {
-            Result outcome = await ExecuteUnlockAttemptAsync(userId, utcNow, isOwnedTransaction: true, ct)
+            Result outcome = await ExecuteUnlockAttemptAsync(userId, actorAdminId, reason.Trim(), fromDirectAdmin, utcNow, isOwnedTransaction: true, ct)
                 .ConfigureAwait(false);
 
             if (outcome.IsFailure)
@@ -331,12 +371,49 @@ internal sealed class IdentityContractService(
         }
     }
 
+    public async Task<Result<LockedUsersOverviewDto>> GetLockedUsersOverview(
+        int limit = 10,
+        CancellationToken ct = default)
+    {
+        await TryEnlistAmbientTransactionAsync(ct).ConfigureAwait(false);
+
+        int normalizedLimit = Math.Clamp(limit, 1, 50);
+        DateTimeOffset utcNow = clock.UtcNow;
+
+        IQueryable<User> lockedQuery = dbContext.Users
+            .AsNoTracking()
+            .Where(u =>
+                u.AccountStatus == AccountStatus.LockedPermanent
+                || (u.AccountStatus == AccountStatus.LockedTemporary
+                    && (u.LockedUntil == null || u.LockedUntil > utcNow)));
+
+        int totalCount = await lockedQuery.CountAsync(ct).ConfigureAwait(false);
+
+        List<LockedUserSummaryDto> items = await lockedQuery
+            .OrderByDescending(u => u.LockedAt ?? u.UpdatedAt)
+            .Take(normalizedLimit)
+            .Select(u => new LockedUserSummaryDto(
+                u.Id,
+                u.Email,
+                u.AccountStatus.ToDatabaseValue(),
+                u.LockedAt,
+                u.LockedUntil,
+                u.LockReason,
+                u.LockSanctionId))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return new LockedUsersOverviewDto(totalCount, items);
+    }
+
     private async Task<Result> ExecuteLockWithOwnedTransactionAsync(
         Guid userId,
         LockType type,
         DateTimeOffset? until,
         string reason,
         Guid sanctionId,
+        Guid actorAdminId,
+        bool fromDirectAdmin,
         DateTimeOffset utcNow,
         CancellationToken ct)
     {
@@ -348,6 +425,8 @@ internal sealed class IdentityContractService(
                     until,
                     reason,
                     sanctionId,
+                    actorAdminId,
+                    fromDirectAdmin,
                     utcNow,
                     isOwnedTransaction: false,
                     ct)
@@ -366,6 +445,8 @@ internal sealed class IdentityContractService(
                     until,
                     reason,
                     sanctionId,
+                    actorAdminId,
+                    fromDirectAdmin,
                     utcNow,
                     isOwnedTransaction: true,
                     ct)
@@ -391,6 +472,8 @@ internal sealed class IdentityContractService(
         DateTimeOffset? until,
         string reason,
         Guid sanctionId,
+        Guid actorAdminId,
+        bool fromDirectAdmin,
         DateTimeOffset utcNow,
         bool isOwnedTransaction,
         CancellationToken ct)
@@ -481,7 +564,11 @@ internal sealed class IdentityContractService(
             return lockResult;
         }
 
-        IntegrationEvent[] eventsToPublish = CollectIntegrationEvents(user);
+        IntegrationEvent[] eventsToPublish = CollectIntegrationEvents(
+            user,
+            actorAdminId,
+            reason.Trim(),
+            fromDirectAdmin);
 
         await dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
 
@@ -496,6 +583,9 @@ internal sealed class IdentityContractService(
 
     private async Task<Result> ExecuteUnlockAttemptAsync(
         Guid userId,
+        Guid actorAdminId,
+        string reason,
+        bool fromDirectAdmin,
         DateTimeOffset utcNow,
         bool isOwnedTransaction,
         CancellationToken ct)
@@ -524,7 +614,11 @@ internal sealed class IdentityContractService(
             return unlockResult;
         }
 
-        IntegrationEvent[] eventsToPublish = CollectIntegrationEvents(user);
+        IntegrationEvent[] eventsToPublish = CollectIntegrationEvents(
+            user,
+            actorAdminId,
+            reason,
+            fromDirectAdmin);
 
         await dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
 
@@ -628,7 +722,8 @@ internal sealed class IdentityContractService(
                         utcNow,
                         snapshotUser.Id,
                         sanctionId,
-                        UnlockKind.AutoExpired),
+                        UnlockKind.AutoExpired,
+                        UserEmail: snapshotUser.Email),
                     ct)
                 .ConfigureAwait(false);
             return true;
@@ -832,7 +927,11 @@ internal sealed class IdentityContractService(
                && lockedUntil.HasValue
                && lockedUntil.Value <= utcNow);
 
-    private static IntegrationEvent[] CollectIntegrationEvents(User user)
+    private static IntegrationEvent[] CollectIntegrationEvents(
+        User user,
+        Guid? actorAdminId = null,
+        string? reason = null,
+        bool fromDirectAdmin = false)
     {
         if (user.DomainEvents.Count == 0)
         {
@@ -852,7 +951,11 @@ internal sealed class IdentityContractService(
                         locked.UserId,
                         locked.Status == AccountStatus.LockedPermanent ? LockType.Permanent : LockType.Temporary,
                         locked.LockedUntil,
-                        locked.SanctionId));
+                        locked.SanctionId,
+                        actorAdminId,
+                        reason,
+                        user.Email,
+                        fromDirectAdmin));
                     break;
 
                 case AccountUnlockedDomainEvent unlocked:
@@ -861,7 +964,11 @@ internal sealed class IdentityContractService(
                         unlocked.OccurredAt,
                         unlocked.UserId,
                         unlocked.SanctionId,
-                        unlocked.IsAutoExpired ? UnlockKind.AutoExpired : UnlockKind.Manual));
+                        unlocked.IsAutoExpired ? UnlockKind.AutoExpired : UnlockKind.Manual,
+                        unlocked.IsAutoExpired ? null : actorAdminId,
+                        unlocked.IsAutoExpired ? null : reason,
+                        user.Email,
+                        !unlocked.IsAutoExpired && fromDirectAdmin));
                     break;
             }
         }

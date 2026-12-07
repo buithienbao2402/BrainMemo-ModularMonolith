@@ -6,6 +6,7 @@ using BrainMemo.Course.Contracts.Events;
 using BrainMemo.Learning.Contracts;
 using BrainMemo.Learning.Contracts.Dtos;
 using BrainMemo.Learning.Contracts.Events;
+using BrainMemo.Moderation.Contracts.Events;
 using BrainMemo.Notification.Application.Abstractions;
 using BrainMemo.Notification.Application.EventHandlers;
 using BrainMemo.Notification.Domain.Entities;
@@ -320,5 +321,124 @@ public sealed class InAppNotificationHandlersTests
         Assert.Contains(repo.Items, n => n.RecipientUserId == learner1);
         Assert.Contains(repo.Items, n => n.RecipientUserId == learner2);
         Assert.All(repo.Items, n => Assert.Equal(NotificationType.NewChapter, n.Type));
+    }
+
+    [Fact]
+    public async Task SanctionAppliedHandler_NotifiesCommentAuthorAndCourseOwnerIdempotently()
+    {
+        InMemoryNotificationRepository repo = new();
+        TestClock clock = new(DateTimeOffset.UtcNow);
+        SanctionAppliedEventHandler handler = new(repo, clock, NullLogger<SanctionAppliedEventHandler>.Instance);
+
+        Guid commentAuthorId = Guid.NewGuid();
+        Guid courseOwnerId = Guid.NewGuid();
+        Guid commentId = Guid.NewGuid();
+        Guid courseId = Guid.NewGuid();
+        Guid commentEventId = Guid.NewGuid();
+
+        SanctionApplied commentSanction = new(
+            commentEventId,
+            clock.UtcNow,
+            Guid.NewGuid(),
+            commentAuthorId,
+            "COMMENT_DELETE",
+            "Ngôn từ xúc phạm người khác",
+            null,
+            "COMMENT",
+            commentId,
+            "Bình luận vi phạm");
+
+        await handler.HandleAsync(commentSanction);
+        await handler.HandleAsync(commentSanction); // idempotent replay
+
+        Assert.Single(repo.Items);
+        Assert.Equal(NotificationType.Sanction, repo.Items[0].Type);
+        Assert.Equal(commentAuthorId, repo.Items[0].RecipientUserId);
+        Assert.Contains("COMMENT_DELETE", repo.Items[0].PayloadJson);
+
+        SanctionApplied courseSanction = new(
+            Guid.NewGuid(),
+            clock.UtcNow,
+            Guid.NewGuid(),
+            courseOwnerId,
+            "COURSE_HIDE",
+            "Vi phạm bản quyền",
+            clock.UtcNow.AddDays(7),
+            "COURSE",
+            courseId,
+            "Khóa học mẫu");
+
+        await handler.HandleAsync(courseSanction);
+
+        Assert.Equal(2, repo.Items.Count);
+        NotificationItem courseNotif = repo.Items[1];
+        Assert.Equal(NotificationType.Sanction, courseNotif.Type);
+        Assert.Equal(courseOwnerId, courseNotif.RecipientUserId);
+        Assert.Contains("COURSE_HIDE", courseNotif.PayloadJson);
+        Assert.Contains(courseId.ToString(), courseNotif.PayloadJson);
+    }
+
+    [Fact]
+    public async Task ReportResolvedHandler_NotifiesReportedOwnerAndReporter()
+    {
+        InMemoryNotificationRepository repo = new();
+        TestClock clock = new(DateTimeOffset.UtcNow);
+        ReportResolvedEventHandler handler = new(repo, clock, NullLogger<ReportResolvedEventHandler>.Instance);
+
+        Guid reporterId = Guid.NewGuid();
+        Guid ownerId = Guid.NewGuid();
+        Guid courseId = Guid.NewGuid();
+
+        ReportResolved resolved = new(
+            Guid.NewGuid(),
+            clock.UtcNow,
+            Guid.NewGuid(),
+            "USER",
+            "ACCEPTED",
+            "Nội dung quảng cáo trái phép",
+            reporterId,
+            ownerId,
+            [
+                new SanctionEventItemDto(
+                    Guid.NewGuid(),
+                    "COURSE_HIDE",
+                    courseId,
+                    "Tạm ẩn 7 ngày để chỉnh sửa",
+                    clock.UtcNow.AddDays(7),
+                    "COURSE",
+                    "Khóa học vi phạm"),
+            ]);
+
+        await handler.HandleAsync(resolved);
+
+        Assert.Equal(2, repo.Items.Count);
+        Assert.Contains(repo.Items, n => n.RecipientUserId == ownerId && n.Type == NotificationType.Sanction);
+        Assert.Contains(repo.Items, n => n.RecipientUserId == reporterId && n.Type == NotificationType.ReportResult);
+    }
+
+    [Fact]
+    public async Task SanctionLiftedHandler_NotifiesUserWhenRestored()
+    {
+        InMemoryNotificationRepository repo = new();
+        TestClock clock = new(DateTimeOffset.UtcNow);
+        SanctionLiftedEventHandler handler = new(repo, clock, NullLogger<SanctionLiftedEventHandler>.Instance);
+
+        Guid ownerId = Guid.NewGuid();
+        Guid courseId = Guid.NewGuid();
+
+        await handler.HandleAsync(new SanctionLifted(
+            Guid.NewGuid(),
+            clock.UtcNow,
+            Guid.NewGuid(),
+            ownerId,
+            "COURSE_HIDE",
+            "COURSE",
+            courseId,
+            "Đã khắc phục nội dung"));
+
+        Assert.Single(repo.Items);
+        Assert.Equal(NotificationType.Sanction, repo.Items[0].Type);
+        Assert.Equal(ownerId, repo.Items[0].RecipientUserId);
+        Assert.Contains("SANCTION_LIFTED", repo.Items[0].PayloadJson);
     }
 }

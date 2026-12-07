@@ -25,7 +25,17 @@ public sealed class EmailDeliveryConfiguration : IEntityTypeConfiguration<EmailD
 
         builder.Property(e => e.Template)
             .HasColumnName("template")
-            .HasConversion<string>()
+            .HasConversion(
+                v => v == EmailTemplate.VerifyEmail
+                    ? "VERIFY_EMAIL"
+                    : v == EmailTemplate.ResetPassword
+                        ? "RESET_PASSWORD"
+                        : "ACCOUNT_LOCKED",
+                s => s == "VERIFY_EMAIL"
+                    ? EmailTemplate.VerifyEmail
+                    : s == "RESET_PASSWORD"
+                        ? EmailTemplate.ResetPassword
+                        : EmailTemplate.AccountLocked)
             .HasMaxLength(30)
             .IsRequired();
 
@@ -36,7 +46,17 @@ public sealed class EmailDeliveryConfiguration : IEntityTypeConfiguration<EmailD
 
         builder.Property(e => e.Status)
             .HasColumnName("status")
-            .HasConversion<string>()
+            .HasConversion(
+                v => v == EmailDeliveryStatus.Sent
+                    ? "SENT"
+                    : v == EmailDeliveryStatus.Failed
+                        ? "FAILED"
+                        : "PENDING",
+                s => s == "SENT"
+                    ? EmailDeliveryStatus.Sent
+                    : s == "FAILED"
+                        ? EmailDeliveryStatus.Failed
+                        : EmailDeliveryStatus.Pending)
             .HasMaxLength(20)
             .HasDefaultValue(EmailDeliveryStatus.Pending)
             .IsRequired();

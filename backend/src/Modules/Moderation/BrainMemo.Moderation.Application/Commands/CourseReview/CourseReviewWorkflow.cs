@@ -124,7 +124,7 @@ public sealed class CourseReviewWorkflowHandler(
             Guid.NewGuid(),
             AuditActorType.Admin,
             request.AdminUserId,
-            AuditAction.CoursePublishRejected,
+            AuditAction.CourseUnpublished,
             AuditObjectType.Course,
             request.CourseId,
             "Gỡ xuất bản",

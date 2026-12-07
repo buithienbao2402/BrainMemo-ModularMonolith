@@ -23,11 +23,13 @@ import { NotificationItem } from './NotificationItem';
 interface NotificationDropdownProps {
   unreadCount: number;
   className?: string;
+  badgeClassName?: string;
 }
 
 export function NotificationDropdown({
   unreadCount,
   className,
+  badgeClassName,
 }: NotificationDropdownProps) {
   const { t } = useTranslation();
   const label =
@@ -57,7 +59,10 @@ export function NotificationDropdown({
           {unreadCount > 0 ? (
             <span
               aria-hidden="true"
-              className="absolute -right-0.5 -top-0.5 flex min-h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand-orange px-1 text-[10px] font-bold leading-none text-white ring-2 ring-background"
+              className={cn(
+                'absolute -right-0.5 -top-0.5 flex min-h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand-orange px-1 text-[10px] font-bold leading-none text-white ring-2 ring-background',
+                badgeClassName
+              )}
             >
               {displayBadge}
             </span>
