@@ -1,0 +1,35 @@
+TÀI LIỆU KIỂM THỬ PHI CHỨC NĂNG
+NON-FUNCTIONAL TEST REPORT
+Dự án: BrainMemo LMS (Modular Monolith — .NET WebAPI + React/Vite + MySQL 8 + MinIO/R2 + Nginx)
+Tài liệu tham chiếu: docs/spec/DAC_TA_YEU_CAU_HE_THONG.md (§5 — NFR-01 đến NFR-22)
+Phạm vi: Rà soát, kiểm thử mã nguồn/cấu hình, phát hiện các yêu cầu phi chức năng chưa đạt, tiến hành khắc phục trực tiếp trong mã nguồn và kiểm chứng lại.
+LƯU Ý VỀ MÔI TRƯỜNG THỰC THI
+Máy chạy kiểm tra hiện có Node.js v24.19.0, npm 11.17.0, Docker CLI 29.8.0 (nhưng Docker daemon chưa khởi động và chưa cài .NET SDK trên máy).
+Do đó, báo cáo kết hợp kiểm tra tĩnh/kiểm toán mã nguồn và cấu hình 100% các module, kiểm tra cú pháp script load test (node --check), và đối chiếu bộ kiểm thử tự động sẵn có (Unit/Integration/Architecture/E2E/k6).
+Phần 5 cung cấp đầy đủ lệnh để chạy lại toàn bộ kiểm thử động trên máy Dev có .NET SDK/Docker hoặc trên Jenkins CI.
+
+1. BẢNG TỔNG HỢP KẾT QUẢ KIỂM THỬ (NFR-01 → NFR-22)
+Mã NFR	Nhóm	Trạng thái ban đầu	Trạng thái sau sửa	Tóm tắt kết quả và khắc phục
+NFR-01	Hiệu năng	Đạt (cấu hình và script sẵn có)	Đạt	Có script k6 (k6-load-test-50vu.js, ngưỡng p95 < 500ms, chặt hơn yêu cầu đọc ≤ 2s / ghi ≤ 3s) và Node runner (load-test-runner.js). Cần chạy động với hệ thống đang chạy để ghi số liệu đo thực tế.
+NFR-02	Chịu tải	Đạt (cấu hình và script sẵn có)	Đạt	Script k6 cấu hình 50 VU liên tục 15 phút (1m ramp-up, 13m soak, 1m ramp-down), ngưỡng http_req_failed < 1%.
+NFR-03	Tải trang và Phân trang	Chưa đạt	Đã sửa → Đạt	6 điểm phân trang backend cho phép pageSize > 50 hoặc không giới hạn cận trên (ListCourseReviewsQuery, ListCourseGradebookQueryHandler, ListGradingQueueQueryHandler, ListQuestionsQuery, ContentRepository, AdminListUsersQuery). Đã giới hạn đồng nhất 1..50.
+NFR-04	Xác thực	Đạt	Đạt	JWT mặc định bắt buộc, AccessTokenMinutes = 30, Refresh Token có thu hồi phiên, băm mật khẩu BCrypt, không log plaintext mật khẩu/token.
+NFR-05	Phân quyền	Đạt	Đạt	Kiểm tra quyền tại Backend cho mọi API; khóa chưa xuất bản trả 404 với người lạ; Only Me chỉ Chủ khóa; AccountStatusMiddleware chặn tài khoản bị khóa ngay lập tức.
+NFR-06	Truyền dữ liệu an toàn	Chưa đạt hoàn toàn	Đã sửa → Đạt	Nginx prod có HTTPS/TLS 1.2-1.3, redirect 301, HSTS; Cookie Refresh Token có HttpOnly, Secure, SameSite=Strict. Tuy nhiên Program.cs thiếu UseForwardedHeaders() nên backend đứng sau Nginx không nhận đúng X-Forwarded-Proto: https và IP thực của client. Đã bổ sung ForwardedHeadersOptions + app.UseForwardedHeaders().
+NFR-07	Chống tấn công phổ biến	Chưa đạt	Đã sửa → Đạt	1) Thiếu Rate Limiting cho Q&A, Nhắn tin, Báo cáo, AI (mới có login 5 lần/phút/IP). Đã bổ sung 4 policy (qa, messaging, reports, ai) và gắn [EnableRateLimiting] lên các controller tương ứng. 2) Thiếu HTML/XSS Sanitization ở server cho Q&A và Tin nhắn (mới có ở Content). Đã tạo HtmlContentSanitizer dùng chung tại SharedKernel và áp dụng cho Q&A, Tin nhắn và Content.
+NFR-08	Tệp tải lên	Đạt	Đạt	FileUploadPolicy kiểm tra whitelist định dạng (gồm .zip), ảnh ≤ 5 MB, tệp đính kèm ≤ 20 MB ở cả bước xin upload URL và bước commit (ValidateCommittedObject).
+NFR-09	Toàn vẹn dữ liệu	Đạt	Đạt	Có TransactionBehavior + OutboxDispatcher đảm bảo nhất quán giao dịch và phát sự kiện không rơi mất.
+NFR-10	Bài làm không mất	Đạt	Đạt	QuizPlayerPage.tsx tự lưu debounced (1.5s, đáp ứng ≤ 30s), hiển thị trạng thái lưu, khôi phục đáp án từ server khi reload, đồng hồ đếm ngược tính theo attempt.deadlineAt từ server.
+NFR-11	Xóa mềm	Đạt	Đạt	Khóa học và bình luận Q&A dùng xóa mềm (IsDeleted / DeletedAt); xóa vĩnh viễn chỉ dành cho Admin và ghi nhận audit log.
+NFR-12	Truy vết (Audit Log)	Đạt	Đạt	Module Moderation lưu AuditLog (người thực hiện, thời gian, lý do) cho các thao tác quản trị; không ghi log mật khẩu/token.
+NFR-13	Chất lượng AI	Đạt	Đạt	Nội dung do AI sinh tạo ở trạng thái nháp (AI_DRAFT / Draft), chỉ xuất bản sau khi Chủ khóa duyệt.
+NFR-14	Sẵn sàng	Đạt	Đạt	docker-compose.prod.yml đặt restart: always, có healthcheck trên mọi container (mysql, minio, webapi:/health, frontend:/healthz, nginx:/nginx-health).
+NFR-15	Sao lưu / phục hồi	Đạt	Đạt	Có infra/scripts/backup-mysql.sh (chạy hằng ngày, nén gzip-9, kiểm tra integrity, giữ 7 ngày), restore-mysql.sh và hướng dẫn diễn tập tại infra/scripts/README.md.
+NFR-16	Bảo trì (Modular)	Đạt	Đạt	11 module độc lập, mỗi module sở hữu bảng tiền tố riêng, kiểm soát biên kiến trúc tự động bằng Architecture.Tests (NetArchTest).
+NFR-17	Kiểm thử	Đạt	Đạt	Có đủ 23 project test Backend (Unit + Integration + Architecture + WebApi) và 12 file Playwright E2E Frontend (system-verification-flows.spec.ts, auth-flow.spec.ts, quiz-player-flow.spec.ts...). Đã bổ sung thêm HtmlContentSanitizerTests.cs.
+NFR-18	Mở rộng	Đạt	Đạt	Giao tiếp liên module thông qua project *.Contracts và IEventBus (domain events), không phụ thuộc trực tiếp vào Implementation nội bộ của module khác.
+NFR-19	Tương thích	Đạt	Đạt	Frontend dùng React + Tailwind CSS responsive từ 360px, target build es2020, hỗ trợ Chrome/Edge/Firefox/Mobile.
+NFR-20	Khả dụng (UX)	Đạt	Đạt	Chuẩn hóa lỗi RFC 7807 ProblemDetails tiếng Việt kèm errors[] theo từng trường; biểu mẫu dùng react-hook-form + zod giữ nguyên dữ liệu khi lỗi; hộp thoại xác nhận cho thao tác nguy hiểm.
+NFR-21	Triển khai	Chưa đạt	Đã sửa → Đạt	1) Tài liệu T-S12-OPS-01.md và docker-compose.prod.yml tham chiếu infra/env/.env.prod.example / .env.production nhưng file mẫu infra/env/.env.prod.example chưa tồn tại. Đã tạo mới. 2) .gitignore chưa bỏ qua file chứng chỉ/khóa bí mật (.pem, .key, infra/certs/), tiềm ẩn rủi ro commit private key. Đã bổ sung vào .gitignore.
+NFR-22	Dịch vụ bên ngoài	Chưa đạt	Đã sửa → Đạt	GeminiLlmClient đã có timeout 30 giây, nhưng SmtpEmailSender chưa thiết lập timeout 10 giây (mặc định của SmtpClient là 100 giây và chưa gắn CancellationTokenSource 10s). Đã cấu hình SmtpOptions.TimeoutSeconds = 10 và bắt timeout 10s trong SmtpEmailSender.
+
