@@ -93,7 +93,10 @@ export function CourseManagementHomePage() {
           return c.status === statusFilter;
         });
 
-  const totalCourses = data?.meta?.totalItems || allItems.length;
+  const totalCourses = data?.meta?.totalItems ?? allItems.length;
+  const totalPages = Math.max(1, Math.ceil(totalCourses / pageSize));
+  const startItem = totalCourses === 0 ? 0 : (page - 1) * pageSize + 1;
+  const endItem = Math.min(page * pageSize, totalCourses);
   const countUpdating = allItems.filter((c) => c.status === 'UPDATING').length;
   const countCompleted = allItems.filter((c) => c.status === 'COMPLETED').length;
   const countPaused = allItems.filter((c) => c.status === 'PAUSED').length;
@@ -445,7 +448,7 @@ export function CourseManagementHomePage() {
       {totalCourses > 0 && (
         <div className="border-t border-border pt-6 flex items-center justify-between text-xs text-muted-foreground">
           <div>
-            Hiển thị 1 - {Math.min(pageSize, totalCourses)} của {totalCourses} khóa học
+            Hiển thị {startItem} - {endItem} của {totalCourses} khóa học
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -456,32 +459,24 @@ export function CourseManagementHomePage() {
             >
               &lt; Trang trước
             </button>
+            {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => (
+              <button
+                key={pageNum}
+                type="button"
+                onClick={() => setPage(pageNum)}
+                className={`h-7 w-7 rounded-lg text-xs font-bold transition-colors ${
+                  page === pageNum
+                    ? 'bg-primary text-white shadow-sm'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                }`}
+              >
+                {pageNum}
+              </button>
+            ))}
             <button
               type="button"
-              onClick={() => setPage(1)}
-              className={`h-7 w-7 rounded-lg text-xs font-bold transition-colors ${
-                page === 1
-                  ? 'bg-primary text-white shadow-sm'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-              }`}
-            >
-              1
-            </button>
-            <button
-              type="button"
-              onClick={() => setPage(2)}
-              className={`h-7 w-7 rounded-lg text-xs font-bold transition-colors ${
-                page === 2
-                  ? 'bg-primary text-white shadow-sm'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-              }`}
-            >
-              2
-            </button>
-            <button
-              type="button"
-              disabled={page >= 2}
-              onClick={() => setPage((p) => p + 1)}
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-40 disabled:pointer-events-none px-2 py-1"
             >
               Trang sau &gt;

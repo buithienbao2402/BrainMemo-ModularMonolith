@@ -120,7 +120,8 @@ public sealed record CourseCardDto(
     int RatingCount,
     int NominationCount,
     double? ProgressPercent,
-    string PublishStatus = "DRAFT");
+    string PublishStatus = "DRAFT",
+    int ChapterCount = 0);
 
 public sealed record CourseStatsDto(
     int ActiveLearners,

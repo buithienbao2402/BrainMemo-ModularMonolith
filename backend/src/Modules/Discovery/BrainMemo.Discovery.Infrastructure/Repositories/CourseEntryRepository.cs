@@ -171,15 +171,20 @@ public sealed class CourseEntryRepository : ICourseEntryRepository
             query = query.Where(e => e.CourseStatus == status);
         }
 
-        // Lọc tag: lấy danh sách hoặc lọc client-side nếu phức tạp
+        // Lọc tag: hỗ trợ tìm theo nhiều tag phân tách bằng dấu phẩy (khớp tất cả tag đã chọn)
+        string[] selectedTags = string.IsNullOrWhiteSpace(tag)
+            ? []
+            : tag.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
         List<CourseEntry> candidates;
-        if (!string.IsNullOrWhiteSpace(tag))
+        if (selectedTags.Length > 0)
         {
-            string normalizedTag = tag.Trim();
-            // Lấy candidates và kiểm tra tag_list
             candidates = await query.ToListAsync(ct);
             candidates = candidates
-                .Where(e => e.TagList != null && e.TagList.Any(t => string.Equals(t, normalizedTag, StringComparison.OrdinalIgnoreCase)))
+                .Where(e => e.TagList != null && selectedTags.All(st =>
+                    e.TagList.Any(t => string.Equals(t, st, StringComparison.OrdinalIgnoreCase))))
                 .ToList();
         }
         else
