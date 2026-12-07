@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BrainMemo.BuildingBlocks.Abstractions.Email;
 using BrainMemo.BuildingBlocks.Abstractions.Events;
 using BrainMemo.Identity.Contracts;
@@ -25,7 +26,8 @@ public sealed class EmailVerificationRequestedEventHandler(
     IEmailSender emailSender,
     IOptions<NotificationEmailOptions> emailOptions,
     IClock clock,
-    ILogger<EmailVerificationRequestedEventHandler> logger) : IIntegrationEventHandler<EmailVerificationRequested>
+    ILogger<EmailVerificationRequestedEventHandler> logger,
+    INotificationRepository? notificationRepository = null) : IIntegrationEventHandler<EmailVerificationRequested>
 {
     private const int MaxInMemoryAttempts = 3;
 
@@ -55,6 +57,42 @@ public sealed class EmailVerificationRequestedEventHandler(
 
         string recipientEmail = summaryResult.Value[0].Email;
         DateTimeOffset utcNow = clock.UtcNow;
+
+        if (notificationRepository is not null)
+        {
+            try
+            {
+                bool notifExists = await notificationRepository
+                    .ExistsByEventAndRecipientAsync(@event.EventId, @event.UserId, ct)
+                    .ConfigureAwait(false);
+
+                if (!notifExists)
+                {
+                    string payloadJson = JsonSerializer.Serialize(new
+                    {
+                        subtype = "ACCOUNT_VERIFICATION_REQUIRED",
+                    });
+
+                    Result<NotificationItem> notifResult = NotificationItem.Create(
+                        id: Guid.NewGuid(),
+                        recipientUserId: @event.UserId,
+                        type: NotificationType.ReportResult,
+                        payloadJson: payloadJson,
+                        sourceEventId: @event.EventId,
+                        announcementId: null,
+                        utcNow: utcNow);
+
+                    if (notifResult.IsSuccess)
+                    {
+                        await notificationRepository.AddNotificationAsync(notifResult.Value, ct).ConfigureAwait(false);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Failed to create verification-required notification for user {UserId}.", @event.UserId);
+            }
+        }
 
         Result<EmailDelivery> deliveryResult = EmailDelivery.Create(
             Guid.NewGuid(),

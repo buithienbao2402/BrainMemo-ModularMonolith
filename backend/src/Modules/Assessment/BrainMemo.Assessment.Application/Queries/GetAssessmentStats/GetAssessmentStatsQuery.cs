@@ -74,10 +74,12 @@ public sealed class GetAssessmentStatsQueryHandler(
 
         // 1. Score Distribution (0-2, 2-4, 4-6, 6-8, 8-10)
         int bucket0_2 = 0, bucket2_4 = 0, bucket4_6 = 0, bucket6_8 = 0, bucket8_10 = 0;
+        int gradedGradebooksCount = 0;
         foreach (var gb in gradebooks)
         {
             if (gb.TotalGrade.HasValue)
             {
+                gradedGradebooksCount++;
                 var score = gb.TotalGrade.Value;
                 if (score < 2.0m) bucket0_2++;
                 else if (score < 4.0m) bucket2_4++;
@@ -87,26 +89,36 @@ public sealed class GetAssessmentStatsQueryHandler(
             }
         }
 
+        decimal Pct(int c, int total) => total > 0 ? Math.Round((decimal)c / total * 100m, 1) : 0m;
+
         var scoreDistribution = new List<ScoreBucketDto>
         {
-            new("0 - 2", bucket0_2),
-            new("2 - 4", bucket2_4),
-            new("4 - 6", bucket4_6),
-            new("6 - 8", bucket6_8),
-            new("8 - 10", bucket8_10),
+            new("0 - 2", bucket0_2, "0 - 2", 0m, 2m, Pct(bucket0_2, gradedGradebooksCount)),
+            new("2 - 4", bucket2_4, "2 - 4", 2m, 4m, Pct(bucket2_4, gradedGradebooksCount)),
+            new("4 - 6", bucket4_6, "4 - 6", 4m, 6m, Pct(bucket4_6, gradedGradebooksCount)),
+            new("6 - 8", bucket6_8, "6 - 8", 6m, 8m, Pct(bucket6_8, gradedGradebooksCount)),
+            new("8 - 10", bucket8_10, "8 - 10", 8m, 10m, Pct(bucket8_10, gradedGradebooksCount)),
         };
 
         // 2. CLO Pass Rates
         var cloPassRates = new List<CloPassRateDto>();
-        if (clos.Count > 0 && gradebooks.Count > 0)
+        if (clos.Count > 0)
         {
             foreach (var clo in clos)
             {
                 int achievedCount = gradebooks.Count(gb =>
                     gb.CloAchievements?.Any(ca => ca.CloId == clo.Id && ca.Achieved) ?? false);
 
-                decimal passRate = Math.Round((decimal)achievedCount / gradebooks.Count * 100m, 1);
-                cloPassRates.Add(new CloPassRateDto(clo.Id, clo.Code, passRate));
+                decimal passRate = gradebooks.Count > 0
+                    ? Math.Round((decimal)achievedCount / gradebooks.Count * 100m, 1)
+                    : 0m;
+                cloPassRates.Add(new CloPassRateDto(
+                    clo.Id,
+                    clo.Code,
+                    passRate,
+                    clo.BloomLevelCode,
+                    gradebooks.Count,
+                    achievedCount));
             }
         }
 
@@ -119,7 +131,7 @@ public sealed class GetAssessmentStatsQueryHandler(
         }
 
         var levelDistribution = levelDict
-            .Select(kv => new LevelDistributionDto(kv.Key, kv.Value))
+            .Select(kv => new LevelDistributionDto(kv.Key, kv.Value, kv.Key, Pct(kv.Value, gradebooks.Count)))
             .ToList();
 
         return Result.Success(new AssessmentStatsDto(

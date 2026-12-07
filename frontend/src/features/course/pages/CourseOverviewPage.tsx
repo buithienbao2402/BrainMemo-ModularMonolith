@@ -31,10 +31,14 @@ import {
 } from '@/shared/ui';
 import {
   useCourseOverviewQuery,
+  useEnrollmentsQuery,
   useApproveEnrollmentRequestMutation,
   useRejectEnrollmentRequestMutation,
   type EnrollmentRequestItem,
 } from '../api/courseApi';
+import { useGradingQueue } from '@/features/assessment/api/assessmentApi';
+import { useCourseReports } from '@/features/moderation/api/moderationApi';
+import type { ReportDto } from '@/features/moderation/types';
 import { CoursePublishStatusBanner } from '../components/CoursePublishStatusBanner';
 import { CourseManageSubNav } from '../components/CourseManageSubNav';
 import defaultCourseCover from '@/assets/courses';
@@ -45,11 +49,15 @@ export function CourseOverviewPage() {
   const { pushToast } = useToast();
 
   const [timeRange, setTimeRange] = useState<'THIS_WEEK' | 'THIS_MONTH' | 'ALL_TIME'>('ALL_TIME');
-  const [showEmptySubmissions, setShowEmptySubmissions] = useState(false);
-  const [showEmptyRequests, setShowEmptyRequests] = useState(false);
   const [isDescExpanded, setIsDescExpanded] = useState(false);
 
   const { data, isLoading, isError, error, refetch } = useCourseOverviewQuery(courseId, timeRange);
+  const { data: gradingQueue = [] } = useGradingQueue(courseId);
+  const { data: pendingEnrollmentsData, refetch: refetchPendingEnrollments } = useEnrollmentsQuery(
+    courseId,
+    { status: 'PENDING_APPROVAL' }
+  );
+  const { data: courseReportsData = [] } = useCourseReports(courseId);
   const { mutateAsync: approveRequest } = useApproveEnrollmentRequestMutation(courseId);
   const { mutateAsync: rejectRequest } = useRejectEnrollmentRequestMutation(courseId);
 
@@ -58,18 +66,87 @@ export function CourseOverviewPage() {
   const course = data?.course;
   const stats = data?.stats;
   const ranking = data?.ranking;
-  const pendingSubmissions = showEmptySubmissions ? [] : (data?.pendingSubmissions || []);
-  const pendingRequests = showEmptyRequests
-    ? []
-    : localRequests !== null
-    ? localRequests
-    : data?.pendingRequests || [];
-  const reports = data?.reports || [];
+  const gradingItems = Array.isArray(gradingQueue) ? gradingQueue : [];
+  const pendingSubmissions =
+    data?.pendingSubmissions && data.pendingSubmissions.length > 0
+      ? data.pendingSubmissions
+      : gradingItems.map((item) => ({
+          id: item.sourceId,
+          studentName: item.learner.displayName,
+          studentInitials: item.learner.displayName
+            .split(' ')
+            .filter(Boolean)
+            .slice(-2)
+            .map((w) => w[0]?.toUpperCase() ?? '')
+            .join('') || 'HV',
+          avatarBgColor: 'bg-primary',
+          assignmentTitle: item.blockTitle,
+          timeAgo: item.submittedAt
+            ? new Date(item.submittedAt).toLocaleDateString('vi-VN')
+            : 'Vừa nộp',
+        }));
+
+  const realPendingRequests: EnrollmentRequestItem[] = (pendingEnrollmentsData?.items ?? []).map(
+    (item) => {
+      const userObj = item.user as { displayName?: string; email?: string } | undefined;
+      const name = userObj?.displayName || userObj?.email || 'Học viên';
+      return {
+        id: (item as any).requestId || item.id || '',
+        studentName: name,
+        studentInitials:
+          name
+            .split(' ')
+            .filter(Boolean)
+            .slice(-2)
+            .map((w: string) => w[0]?.toUpperCase() ?? '')
+            .join('') || 'HV',
+        studentRoleOrSchool: userObj?.email || 'Yêu cầu tham gia khóa học',
+        timeAgo: item.statusChangedAt
+          ? new Date(item.statusChangedAt).toLocaleDateString('vi-VN')
+          : 'Vừa gửi',
+      };
+    }
+  );
+
+  const pendingRequests =
+    localRequests !== null
+      ? localRequests
+      : data?.pendingRequests && data.pendingRequests.length > 0
+        ? data.pendingRequests
+        : realPendingRequests;
+
+  const courseReportItems: ReportDto[] = Array.isArray(courseReportsData)
+    ? courseReportsData
+    : Array.isArray((courseReportsData as { items?: ReportDto[] } | undefined)?.items)
+      ? ((courseReportsData as { items?: ReportDto[] }).items ?? [])
+      : [];
+
+  const reports =
+    data?.reports && data.reports.length > 0
+      ? data.reports
+      : courseReportItems.map((r) => ({
+          id: r.id,
+          targetType: r.targetType,
+          excerpt: r.description || r.reason,
+          reason: r.reason,
+          reportedDate: r.createdAt
+            ? new Date(r.createdAt).toLocaleDateString('vi-VN')
+            : '-',
+          status:
+            r.status === 'PENDING'
+              ? 'Chờ xử lý'
+              : r.status === 'RESOLVED_ACCEPTED'
+                ? 'Đã chấp nhận'
+                : 'Đã từ chối',
+        }));
 
   const handleApprove = async (req: EnrollmentRequestItem) => {
     try {
       await approveRequest(req.id);
-      setLocalRequests((prev) => (prev ?? (data?.pendingRequests || [])).filter((r) => r.id !== req.id));
+      setLocalRequests((prev) =>
+        (prev ?? pendingRequests).filter((r) => r.id !== req.id)
+      );
+      refetchPendingEnrollments();
       pushToast({
         title: 'Đã duyệt yêu cầu tham gia',
         description: `Học viên "${req.studentName}" đã được cấp quyền vào khóa học.`,
@@ -87,7 +164,10 @@ export function CourseOverviewPage() {
   const handleReject = async (req: EnrollmentRequestItem) => {
     try {
       await rejectRequest(req.id);
-      setLocalRequests((prev) => (prev ?? (data?.pendingRequests || [])).filter((r) => r.id !== req.id));
+      setLocalRequests((prev) =>
+        (prev ?? pendingRequests).filter((r) => r.id !== req.id)
+      );
+      refetchPendingEnrollments();
       pushToast({
         title: 'Đã từ chối yêu cầu',
         description: `Đã từ chối yêu cầu tham gia của "${req.studentName}".`,
@@ -245,17 +325,26 @@ export function CourseOverviewPage() {
 
               {/* Description */}
               <div className="pt-2 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                <p className={isDescExpanded ? '' : 'line-clamp-2'}>
-                  {course.description ||
-                    'Khóa học cung cấp lộ trình từ nền tảng cú pháp đến tư duy lập trình chuyên sâu, tích hợp thuật toán Spaced Repetition (SRS) giúp người học ghi nhớ kiến thức vĩnh viễn.'}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setIsDescExpanded(!isDescExpanded)}
-                  className="mt-1 text-xs font-semibold text-primary hover:underline focus:outline-none"
-                >
-                  {isDescExpanded ? 'Thu gọn' : 'Xem thêm'}
-                </button>
+                {course.description?.trim() ? (
+                  <>
+                    <p className={isDescExpanded ? '' : 'line-clamp-2'}>
+                      {course.description}
+                    </p>
+                    {course.description.trim().length > 140 && (
+                      <button
+                        type="button"
+                        onClick={() => setIsDescExpanded(!isDescExpanded)}
+                        className="mt-1 text-xs font-semibold text-primary hover:underline focus:outline-none"
+                      >
+                        {isDescExpanded ? 'Thu gọn' : 'Xem thêm'}
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <p className="italic text-muted-foreground/70">
+                    Chưa có mô tả giới thiệu cho khóa học này.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -615,13 +704,7 @@ export function CourseOverviewPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() =>
-                    pushToast({
-                      title: 'Chấm điểm bài tập',
-                      description: 'Màn hình chấm điểm chi tiết thuộc phạm vi Slice 8 (S8).',
-                      tone: 'default',
-                    })
-                  }
+                  onClick={() => navigate(`/courses/${courseId}/manage/grading`)}
                   className="text-xs font-medium text-primary hover:underline flex items-center gap-1"
                 >
                   <span>Xem tất cả (Chấm điểm)</span>
@@ -667,13 +750,7 @@ export function CourseOverviewPage() {
                         <Button
                           type="button"
                           size="sm"
-                          onClick={() =>
-                            pushToast({
-                              title: 'Chấm bài tập',
-                              description: `Đang mở trình chấm bài "${item.assignmentTitle}" cho học viên ${item.studentName}.`,
-                              tone: 'default',
-                            })
-                          }
+                          onClick={() => navigate(`/courses/${courseId}/manage/grading`)}
                           className="bg-primary hover:bg-primary/90 text-[#5e2700] font-semibold text-xs h-7 px-3 rounded-full"
                         >
                           Chấm
@@ -683,17 +760,6 @@ export function CourseOverviewPage() {
                   ))}
                 </div>
               )}
-            </div>
-
-            {/* Toggle demo empty state */}
-            <div className="border-t border-border/60 pt-3 text-center">
-              <button
-                type="button"
-                onClick={() => setShowEmptySubmissions(!showEmptySubmissions)}
-                className="text-[11px] text-muted-foreground hover:text-foreground transition-colors"
-              >
-                {showEmptySubmissions ? '(Khôi phục danh sách mẫu)' : '(Xem trạng thái danh sách rỗng)'}
-              </button>
             </div>
           </div>
 
@@ -711,13 +777,7 @@ export function CourseOverviewPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() =>
-                    pushToast({
-                      title: 'Danh sách học viên',
-                      description: 'Màn hình duyệt danh sách học viên chi tiết thuộc phạm vi Slice 4 (S4).',
-                      tone: 'default',
-                    })
-                  }
+                  onClick={() => navigate(`/courses/${courseId}/manage/students`)}
                   className="text-xs font-medium text-primary hover:underline flex items-center gap-1"
                 >
                   <span>Xem tất cả (Danh sách học viên)</span>
@@ -779,17 +839,6 @@ export function CourseOverviewPage() {
                   ))}
                 </div>
               )}
-            </div>
-
-            {/* Toggle demo empty state */}
-            <div className="border-t border-border/60 pt-3 text-center">
-              <button
-                type="button"
-                onClick={() => setShowEmptyRequests(!showEmptyRequests)}
-                className="text-[11px] text-muted-foreground hover:text-foreground transition-colors"
-              >
-                {showEmptyRequests ? '(Khôi phục yêu cầu mẫu)' : '(Xem trạng thái không có yêu cầu)'}
-              </button>
             </div>
           </div>
         </div>

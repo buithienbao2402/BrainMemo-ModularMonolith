@@ -538,26 +538,41 @@ export function CourseDetailPage() {
 
             {/* Author Row */}
             <div className="flex items-center gap-2.5">
-              <div className="h-8 w-8 rounded-full overflow-hidden border border-border/80 bg-muted flex items-center justify-center font-bold text-xs text-primary">
-                {course.owner?.avatarUrl ? (
-                  <img
-                    src={course.owner.avatarUrl}
-                    alt={authorName}
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  getInitials(authorName)
-                )}
-              </div>
               {course.owner?.id ? (
                 <Link
                   to={`/users/${course.owner.id}`}
-                  className="text-sm font-semibold text-foreground hover:text-brand-orange transition-colors"
+                  className="inline-flex items-center gap-2.5 group"
                 >
-                  {authorName}
+                  <div className="h-8 w-8 rounded-full overflow-hidden border border-border/80 bg-muted flex items-center justify-center font-bold text-xs text-primary group-hover:ring-2 group-hover:ring-brand-orange/40 transition-all">
+                    {course.owner?.avatarUrl ? (
+                      <img
+                        src={course.owner.avatarUrl}
+                        alt={authorName}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      getInitials(authorName)
+                    )}
+                  </div>
+                  <span className="text-sm font-semibold text-foreground group-hover:text-brand-orange transition-colors">
+                    {authorName}
+                  </span>
                 </Link>
               ) : (
-                <span className="text-sm font-semibold text-foreground">{authorName}</span>
+                <>
+                  <div className="h-8 w-8 rounded-full overflow-hidden border border-border/80 bg-muted flex items-center justify-center font-bold text-xs text-primary">
+                    {course.owner?.avatarUrl ? (
+                      <img
+                        src={course.owner.avatarUrl}
+                        alt={authorName}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      getInitials(authorName)
+                    )}
+                  </div>
+                  <span className="text-sm font-semibold text-foreground">{authorName}</span>
+                </>
               )}
               <CheckCircle2 className="h-4 w-4 text-emerald-500 fill-emerald-500/20" aria-label="Đã xác minh" />
             </div>
@@ -1144,7 +1159,21 @@ export function CourseDetailPage() {
                   >
                     <div className="flex items-start justify-between gap-4">
                       <div className="flex items-center gap-3">
-                        {rev.user?.avatarUrl ? (
+                        {rev.user?.id ? (
+                          <Link to={`/users/${rev.user.id}`} className="shrink-0 group">
+                            {rev.user?.avatarUrl ? (
+                              <img
+                                src={rev.user.avatarUrl}
+                                alt={rev.user.displayName}
+                                className="h-9 w-9 rounded-full object-cover border border-border group-hover:ring-2 group-hover:ring-brand-orange/40 transition-all"
+                              />
+                            ) : (
+                              <div className="h-9 w-9 rounded-full bg-primary/20 text-primary font-bold text-xs flex items-center justify-center group-hover:ring-2 group-hover:ring-brand-orange/40 transition-all">
+                                {getInitials(rev.user?.displayName)}
+                              </div>
+                            )}
+                          </Link>
+                        ) : rev.user?.avatarUrl ? (
                           <img
                             src={rev.user.avatarUrl}
                             alt={rev.user.displayName}
@@ -1156,9 +1185,18 @@ export function CourseDetailPage() {
                           </div>
                         )}
                         <div>
-                          <p className="text-sm font-semibold text-foreground">
-                            {rev.user?.displayName || 'Học viên'}
-                          </p>
+                          {rev.user?.id ? (
+                            <Link
+                              to={`/users/${rev.user.id}`}
+                              className="text-sm font-semibold text-foreground hover:text-brand-orange transition-colors"
+                            >
+                              {rev.user?.displayName || 'Học viên'}
+                            </Link>
+                          ) : (
+                            <p className="text-sm font-semibold text-foreground">
+                              {rev.user?.displayName || 'Học viên'}
+                            </p>
+                          )}
                           <p className="text-[11px] text-muted-foreground">
                             {formatDateVi(rev.createdAt)}
                           </p>
@@ -1410,7 +1448,21 @@ export function CourseDetailPage() {
                 >
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex items-center gap-3">
-                      {rev.user?.avatarUrl ? (
+                      {rev.user?.id ? (
+                        <Link to={`/users/${rev.user.id}`} className="shrink-0 group">
+                          {rev.user?.avatarUrl ? (
+                            <img
+                              src={rev.user.avatarUrl}
+                              alt={rev.user.displayName}
+                              className="h-9 w-9 rounded-full object-cover border border-border group-hover:ring-2 group-hover:ring-brand-orange/40 transition-all"
+                            />
+                          ) : (
+                            <div className="h-9 w-9 rounded-full bg-primary/20 text-primary font-bold text-xs flex items-center justify-center group-hover:ring-2 group-hover:ring-brand-orange/40 transition-all">
+                              {getInitials(rev.user?.displayName)}
+                            </div>
+                          )}
+                        </Link>
+                      ) : rev.user?.avatarUrl ? (
                         <img
                           src={rev.user.avatarUrl}
                           alt={rev.user.displayName}
@@ -1422,9 +1474,18 @@ export function CourseDetailPage() {
                         </div>
                       )}
                       <div>
-                        <p className="text-sm font-semibold text-foreground">
-                          {rev.user?.displayName || 'Học viên'}
-                        </p>
+                        {rev.user?.id ? (
+                          <Link
+                            to={`/users/${rev.user.id}`}
+                            className="text-sm font-semibold text-foreground hover:text-brand-orange transition-colors"
+                          >
+                            {rev.user?.displayName || 'Học viên'}
+                          </Link>
+                        ) : (
+                          <p className="text-sm font-semibold text-foreground">
+                            {rev.user?.displayName || 'Học viên'}
+                          </p>
+                        )}
                         <p className="text-[11px] text-muted-foreground">
                           {formatDateVi(rev.createdAt)}
                         </p>

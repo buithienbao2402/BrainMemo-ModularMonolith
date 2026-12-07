@@ -23,10 +23,24 @@ import {
   BarChart2,
 } from 'lucide-react';
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  useToast,
+} from '@/shared/ui';
+import { getAccessToken } from '@/shared/api';
+import {
+  useCourseQuery,
+  useMyCoursesQuery,
+} from '@/features/course/api/courseApi';
+import {
   type QuestionItemDto,
   type QuestionFilterParams,
   type QuestionStatus,
+  useDeleteQuestionMutation,
   useQuestionsQuery,
+  useSetQuestionStatusByIdMutation,
 } from '../api/contentApi';
 import { QuestionEditorDrawer } from '../components/QuestionEditorDrawer';
 import { QuestionUsageDrawer } from '../components/QuestionUsageDrawer';
@@ -154,14 +168,39 @@ export function QuestionBankPage() {
   const [selectedType, setSelectedType] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('');
 
+  const isMock = import.meta.env.VITE_USE_MOCK === 'true';
+  const { pushToast } = useToast();
+  const setStatusMutation = useSetQuestionStatusByIdMutation(courseId);
+  const deleteQuestionMutation = useDeleteQuestionMutation(courseId);
+
+  const { data: myCoursesData } = useMyCoursesQuery({
+    relation: 'OWNED',
+    pageSize: 50,
+  });
+  const { data: currentCourseDetail } = useCourseQuery(isMock ? '' : courseId);
+
+  const realCoursesList: CourseOption[] = (myCoursesData?.items ?? []).map((c: any) => ({
+    id: c.id,
+    name: c.name || 'Khóa học chưa đặt tên',
+    scope:
+      c.accessMode === 'PUBLIC'
+        ? 'Public'
+        : c.accessMode === 'PRIVATE'
+        ? 'Private'
+        : 'Tổ chức nội bộ',
+    questionCount: c.questionCount ?? 0,
+  }));
+
+  const availableCourses = isMock ? COURSES_LIST : realCoursesList;
+
   // Course Selector state
   const [isCourseDropdownOpen, setIsCourseDropdownOpen] = useState(false);
   const [courseSearch, setCourseSearch] = useState('');
   const [selectedCourse, setSelectedCourse] = useState<CourseOption>(
-    COURSES_LIST.find((c) => c.id === courseId) || COURSES_LIST[0]!
+    isMock
+      ? COURSES_LIST.find((c) => c.id === courseId) || COURSES_LIST[0]!
+      : { id: courseId, name: 'Đang tải khóa học...', scope: 'Public', questionCount: 0 }
   );
-
-  const isMock = import.meta.env.VITE_USE_MOCK === 'true';
 
   // List of questions (stateful for local deletions and status updates)
   const [questionsList, setQuestionsList] = useState<SampleQuestion[]>(() =>
@@ -187,7 +226,7 @@ export function QuestionBankPage() {
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
 
   // Action Menu dropdown state (by question ID)
-  const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
+  const [, setActiveMenuId] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   // Deletion Modals state
@@ -216,7 +255,47 @@ export function QuestionBankPage() {
   };
 
   const { data, refetch } = useQuestionsQuery(courseId, filterParams);
+  const { data: allQuestionsData, refetch: refetchAll } = useQuestionsQuery(courseId, { pageSize: 200 });
   const apiQuestions = data?.items ?? [];
+  const allApiQuestions = allQuestionsData?.items ?? apiQuestions;
+
+  useEffect(() => {
+    if (isMock) return;
+    const matched = availableCourses.find((c) => c.id === courseId);
+    if (currentCourseDetail) {
+      const c = currentCourseDetail as any;
+      setSelectedCourse({
+        id: c.id || courseId,
+        name: c.name || matched?.name || 'Khóa học',
+        scope:
+          c.accessMode === 'PUBLIC'
+            ? 'Public'
+            : c.accessMode === 'PRIVATE'
+            ? 'Private'
+            : 'Tổ chức nội bộ',
+        questionCount: allApiQuestions.length,
+      });
+    } else if (matched) {
+      setSelectedCourse({
+        ...matched,
+        questionCount: allApiQuestions.length,
+      });
+    }
+  }, [isMock, courseId, currentCourseDetail, myCoursesData, allApiQuestions.length]);
+
+  const readyCount = isMock
+    ? 95
+    : allApiQuestions.filter((q) => q.status === 'READY').length;
+  const draftCount = isMock
+    ? 25
+    : allApiQuestions.filter((q) => q.status === 'DRAFT').length;
+  const archivedCount = isMock
+    ? 5
+    : allApiQuestions.filter((q) => q.status === 'ARCHIVED').length;
+
+  const availableTags = isMock
+    ? ['python', 'scope', 'memory', 'nested']
+    : Array.from(new Set(allApiQuestions.flatMap((q) => q.tags ?? []))).sort();
 
   useEffect(() => {
     if (!isMock) {
@@ -227,15 +306,20 @@ export function QuestionBankPage() {
               1: { text: 'Dễ', color: 'text-emerald-500' },
               2: { text: 'Trung bình', color: 'text-amber-500' },
               3: { text: 'Khó', color: 'text-red-500' },
+              4: { text: 'Rất khó (4)', color: 'text-rose-500' },
+              5: { text: 'Cực khó (5)', color: 'text-rose-600' },
             };
             const diffCode = q.difficultyCode ?? 2;
             const diff = diffMap[diffCode] || { text: 'Trung bình', color: 'text-amber-500' };
-            const typeLabel =
-              q.questionType === 'MULTIPLE_CHOICE'
-                ? 'Trắc nghiệm'
-                : q.questionType === 'TRUE_FALSE'
-                ? 'Đúng/Sai'
-                : 'Tự luận';
+            const typeLabelMap: Record<string, string> = {
+              MULTIPLE_CHOICE: 'Trắc nghiệm',
+              TRUE_FALSE: 'Đúng / Sai',
+              FILL_BLANK: 'Điền khuyết',
+              MATCHING: 'Ghép cặp',
+              SHORT_ESSAY: 'Tự luận ngắn',
+              ESSAY: 'Tự luận dài',
+            };
+            const typeLabel = typeLabelMap[q.questionType] || q.questionType;
             return {
               id: q.id,
               stem: q.stem,
@@ -258,6 +342,10 @@ export function QuestionBankPage() {
     }
   }, [apiQuestions, isMock]);
 
+  // Pagination state
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 50;
+
   // Filtered local list
   const filteredQuestions = questionsList.filter((q) => {
     if (search.trim() && !q.stem.toLowerCase().includes(search.toLowerCase())) return false;
@@ -266,6 +354,15 @@ export function QuestionBankPage() {
     if (selectedStatus && q.status !== selectedStatus) return false;
     return true;
   });
+
+  const totalPages = Math.max(1, Math.ceil(filteredQuestions.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedQuestions = filteredQuestions.slice(
+    (safePage - 1) * pageSize,
+    safePage * pageSize
+  );
+  const pageStart = filteredQuestions.length === 0 ? 0 : (safePage - 1) * pageSize + 1;
+  const pageEnd = Math.min(safePage * pageSize, filteredQuestions.length);
 
   // Handlers
   const handleSelectCourse = (course: CourseOption) => {
@@ -316,11 +413,30 @@ export function QuestionBankPage() {
   };
 
   // Change question status via 3-dot menu
-  const handleChangeStatus = (questionId: string, newStatus: QuestionStatus, badge: 'READY' | 'DRAFT' | 'ARCHIVED') => {
-    setQuestionsList((prev) =>
-      prev.map((q) => (q.id === questionId ? { ...q, status: newStatus, statusBadge: badge } : q))
-    );
+  const handleChangeStatus = async (
+    questionId: string,
+    newStatus: QuestionStatus,
+    badge: 'READY' | 'DRAFT' | 'ARCHIVED'
+  ) => {
     setActiveMenuId(null);
+    if (isMock) {
+      setQuestionsList((prev) =>
+        prev.map((q) => (q.id === questionId ? { ...q, status: newStatus, statusBadge: badge } : q))
+      );
+      return;
+    }
+    try {
+      await setStatusMutation.mutateAsync({ questionId, status: newStatus });
+      pushToast({ title: 'Đã cập nhật trạng thái câu hỏi', tone: 'success' });
+      refetch();
+      refetchAll();
+    } catch (err: any) {
+      pushToast({
+        title: 'Không thể cập nhật trạng thái',
+        description: err?.detail || err?.message || 'Vui lòng kiểm tra nội dung câu hỏi.',
+        tone: 'error',
+      });
+    }
   };
 
   // Click delete button on a row
@@ -336,31 +452,93 @@ export function QuestionBankPage() {
   };
 
   // Confirm single delete
-  const handleConfirmSingleDelete = () => {
+  const handleConfirmSingleDelete = async () => {
     if (!singleDeleteCandidate) return;
-    setQuestionsList((prev) => prev.filter((q) => q.id !== singleDeleteCandidate.id));
-    setSelectedQuestionIds((prev) => prev.filter((id) => id !== singleDeleteCandidate.id));
-    setSingleDeleteCandidate(null);
+    const targetId = singleDeleteCandidate.id;
+    if (isMock) {
+      setQuestionsList((prev) => prev.filter((q) => q.id !== targetId));
+      setSelectedQuestionIds((prev) => prev.filter((id) => id !== targetId));
+      setSingleDeleteCandidate(null);
+      return;
+    }
+    try {
+      await deleteQuestionMutation.mutateAsync(targetId);
+      setSelectedQuestionIds((prev) => prev.filter((id) => id !== targetId));
+      setSingleDeleteCandidate(null);
+      pushToast({ title: 'Đã xóa câu hỏi', tone: 'success' });
+      refetch();
+      refetchAll();
+    } catch (err: any) {
+      pushToast({
+        title: 'Không thể xóa câu hỏi',
+        description: err?.detail || err?.message || 'Câu hỏi có thể đang được sử dụng.',
+        tone: 'error',
+      });
+      setSingleDeleteCandidate(null);
+    }
   };
 
   // Move in-use question to archived from Cannot Delete Modal
-  const handleMoveToArchive = (qId: string) => {
-    handleChangeStatus(qId, 'ARCHIVED' as unknown as QuestionStatus, 'ARCHIVED');
+  const handleMoveToArchive = async (qId: string) => {
+    await handleChangeStatus(qId, 'ARCHIVED', 'ARCHIVED');
     setCannotDeleteCandidate(null);
   };
 
   // Confirm batch delete
-  const handleConfirmBatchDelete = () => {
-    // Delete only questions that have usageCount === 0
-    setQuestionsList((prev) =>
-      prev.filter((q) => !selectedQuestionIds.includes(q.id) || q.usageCount > 0)
-    );
-    setSelectedQuestionIds([]);
-    setIsBatchDeleteModalOpen(false);
+  const handleConfirmBatchDelete = async () => {
+    const deletableIds = selectedQuestionIds.filter((id) => {
+      const q = questionsList.find((item) => item.id === id);
+      return !q || q.usageCount === 0;
+    });
+    if (isMock) {
+      setQuestionsList((prev) =>
+        prev.filter((q) => !selectedQuestionIds.includes(q.id) || q.usageCount > 0)
+      );
+      setSelectedQuestionIds([]);
+      setIsBatchDeleteModalOpen(false);
+      return;
+    }
+    try {
+      await Promise.all(deletableIds.map((id) => deleteQuestionMutation.mutateAsync(id)));
+      setSelectedQuestionIds([]);
+      setIsBatchDeleteModalOpen(false);
+      pushToast({ title: `Đã xóa ${deletableIds.length} câu hỏi`, tone: 'success' });
+      refetch();
+      refetchAll();
+    } catch (err: any) {
+      pushToast({
+        title: 'Xóa hàng loạt thất bại',
+        description: err?.detail || err?.message || 'Một số câu hỏi không thể xóa.',
+        tone: 'error',
+      });
+      setIsBatchDeleteModalOpen(false);
+      refetch();
+      refetchAll();
+    }
   };
 
-  const handleExport = () => {
-    window.open(`/api/v1/courses/${courseId}/questions/export`, '_blank');
+  const handleExport = async () => {
+    try {
+      const token = getAccessToken();
+      const res = await fetch(`/api/v1/courses/${courseId}/questions/export`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: 'include',
+      });
+      if (!res.ok) {
+        throw new Error('Export failed');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `questions-${courseId}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      pushToast({ title: 'Không thể xuất danh sách câu hỏi', tone: 'error' });
+    }
   };
 
   const handleToggleSelectAll = () => {
@@ -377,7 +555,7 @@ export function QuestionBankPage() {
     );
   };
 
-  const filteredCourses = COURSES_LIST.filter((c) =>
+  const filteredCourses = availableCourses.filter((c) =>
     c.name.toLowerCase().includes(courseSearch.toLowerCase())
   );
 
@@ -514,17 +692,17 @@ export function QuestionBankPage() {
           <div className="flex items-center gap-4 text-xs font-medium text-muted-foreground pl-1">
             <span className="flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-emerald-500 inline-block" />
-              <strong className="text-foreground">95</strong> sẵn sàng
+              <strong className="text-foreground">{readyCount}</strong> sẵn sàng
             </span>
             <span>•</span>
             <span className="flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-amber-500 inline-block" />
-              <strong className="text-foreground">25</strong> nháp
+              <strong className="text-foreground">{draftCount}</strong> nháp
             </span>
             <span>•</span>
             <span className="flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-rose-500 inline-block" />
-              <strong className="text-foreground">5</strong> lưu trữ
+              <strong className="text-foreground">{archivedCount}</strong> lưu trữ
             </span>
           </div>
         </div>
@@ -548,10 +726,11 @@ export function QuestionBankPage() {
             className="rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground focus:outline-none focus:border-brand-orange"
           >
             <option value="">Tag: Tất cả</option>
-            <option value="python">python</option>
-            <option value="scope">scope</option>
-            <option value="memory">memory</option>
-            <option value="nested">nested</option>
+            {availableTags.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
           </select>
 
           <select
@@ -560,9 +739,11 @@ export function QuestionBankPage() {
             className="rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground focus:outline-none focus:border-brand-orange"
           >
             <option value="">Độ khó: Tất cả</option>
-            <option value="1">Dễ</option>
-            <option value="2">Trung bình</option>
-            <option value="3">Khó</option>
+            <option value="1">Mức 1 (Dễ)</option>
+            <option value="2">Mức 2 (Trung bình)</option>
+            <option value="3">Mức 3 (Khó)</option>
+            <option value="4">Mức 4</option>
+            <option value="5">Mức 5</option>
           </select>
 
           <select
@@ -572,9 +753,11 @@ export function QuestionBankPage() {
           >
             <option value="">Loại câu hỏi: Tất cả</option>
             <option value="MULTIPLE_CHOICE">Trắc nghiệm</option>
-            <option value="FILL_BLANK">Điền khuyết</option>
             <option value="TRUE_FALSE">Đúng / Sai</option>
-            <option value="ESSAY">Tự luận</option>
+            <option value="FILL_BLANK">Điền khuyết</option>
+            <option value="MATCHING">Ghép cặp</option>
+            <option value="SHORT_ESSAY">Tự luận ngắn</option>
+            <option value="ESSAY">Tự luận dài</option>
           </select>
 
           <select
@@ -725,9 +908,8 @@ export function QuestionBankPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {filteredQuestions.map((q) => {
+                  {paginatedQuestions.map((q) => {
                     const isChecked = selectedQuestionIds.includes(q.id);
-                    const isMenuOpen = activeMenuId === q.id;
 
                     return (
                       <tr
@@ -857,57 +1039,44 @@ export function QuestionBankPage() {
                             </button>
 
                             {/* 3-Dot Menu Button */}
-                            <div className="relative">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setActiveMenuId((prev) => (prev === q.id ? null : q.id));
-                                }}
-                                title="Tùy chọn khác"
-                                className="p-1.5 hover:text-foreground hover:bg-muted rounded transition-colors"
-                              >
-                                <MoreVertical className="h-3.5 w-3.5" />
-                              </button>
-
-                              {/* Dropdown Menu */}
-                              {isMenuOpen && (
-                                <div
-                                  ref={menuRef}
-                                  className="absolute right-0 top-full z-30 mt-1 w-48 rounded-xl border border-border bg-card p-1.5 shadow-xl backdrop-blur-md text-left text-xs space-y-0.5"
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <button
+                                  type="button"
+                                  title="Tùy chọn khác"
+                                  className="p-1.5 hover:text-foreground hover:bg-muted rounded transition-colors"
                                 >
-                                  {/* Chuyển sẵn sàng */}
-                                  <button
-                                    type="button"
-                                    onClick={() => handleChangeStatus(q.id, 'READY', 'READY')}
-                                    className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-foreground hover:bg-muted transition-colors"
-                                  >
-                                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-                                    <span>Chuyển sẵn sàng</span>
-                                  </button>
-
-                                  {/* Lưu trữ */}
-                                  <button
-                                    type="button"
-                                    onClick={() => handleChangeStatus(q.id, 'ARCHIVED' as unknown as QuestionStatus, 'ARCHIVED')}
-                                    className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-foreground hover:bg-muted transition-colors"
-                                  >
-                                    <Archive className="h-3.5 w-3.5 text-amber-500" />
-                                    <span>Lưu trữ</span>
-                                  </button>
-
-                                  {/* Xem thông tin sử dụng */}
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenUsage(q)}
-                                    className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-brand-orange hover:bg-brand-orange/10 transition-colors font-medium"
-                                  >
-                                    <BarChart2 className="h-3.5 w-3.5" />
-                                    <span>Xem thông tin sử dụng</span>
-                                  </button>
-                                </div>
-                              )}
-                            </div>
+                                  <MoreVertical className="h-3.5 w-3.5" />
+                                </button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="w-48">
+                                <DropdownMenuItem
+                                  onSelect={() => handleChangeStatus(q.id, 'READY', 'READY')}
+                                >
+                                  <CheckCircle2 className="mr-2 h-3.5 w-3.5 text-emerald-500" />
+                                  <span>Chuyển sẵn sàng</span>
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onSelect={() =>
+                                    handleChangeStatus(
+                                      q.id,
+                                      'ARCHIVED' as unknown as QuestionStatus,
+                                      'ARCHIVED'
+                                    )
+                                  }
+                                >
+                                  <Archive className="mr-2 h-3.5 w-3.5 text-amber-500" />
+                                  <span>Lưu trữ</span>
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onSelect={() => handleOpenUsage(q)}
+                                  className="text-brand-orange focus:text-brand-orange font-medium"
+                                >
+                                  <BarChart2 className="mr-2 h-3.5 w-3.5" />
+                                  <span>Xem thông tin sử dụng</span>
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           </div>
                         </td>
                       </tr>
@@ -921,42 +1090,43 @@ export function QuestionBankPage() {
           {/* Table Pagination Footer */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
             <div>
-              Hiển thị <span className="font-semibold text-foreground">1 - {filteredQuestions.length}</span> trong tổng số{' '}
-              <span className="font-semibold text-foreground">125</span> câu hỏi (tối đa 50/trang)
+              Hiển thị <span className="font-semibold text-foreground">{pageStart} - {pageEnd}</span> trong tổng số{' '}
+              <span className="font-semibold text-foreground">{filteredQuestions.length}</span> câu hỏi (tối đa {pageSize}/trang)
             </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                className="px-2 py-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-              >
-                &lt; Trước
-              </button>
-              <button
-                type="button"
-                className="h-7 w-7 rounded bg-brand-orange font-semibold text-white flex items-center justify-center text-xs shadow-xs"
-              >
-                1
-              </button>
-              <button
-                type="button"
-                className="h-7 w-7 rounded bg-muted text-foreground hover:bg-muted/80 flex items-center justify-center text-xs transition-colors"
-              >
-                2
-              </button>
-              <button
-                type="button"
-                className="h-7 w-7 rounded bg-muted text-foreground hover:bg-muted/80 flex items-center justify-center text-xs transition-colors"
-              >
-                3
-              </button>
-              <span className="px-1 text-muted-foreground">...</span>
-              <button
-                type="button"
-                className="px-2 py-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-              >
-                Sau &gt;
-              </button>
-            </div>
+            {totalPages > 1 && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="px-2 py-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-40"
+                >
+                  &lt; Trước
+                </button>
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    onClick={() => setCurrentPage(pageNum)}
+                    className={`h-7 w-7 rounded flex items-center justify-center text-xs transition-colors ${
+                      safePage === pageNum
+                        ? 'bg-brand-orange font-semibold text-white shadow-xs'
+                        : 'bg-muted text-foreground hover:bg-muted/80'
+                    }`}
+                  >
+                    {pageNum}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="px-2 py-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-40"
+                >
+                  Sau &gt;
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -1008,8 +1178,8 @@ export function QuestionBankPage() {
               <div>
                 <h3 className="font-bold text-foreground text-base">Không thể xóa câu hỏi</h3>
                 <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-                  Câu hỏi đang nằm trong{' '}
-                  <strong className="text-foreground">2 bài kiểm tra: Giữa kỳ, Cuối kỳ</strong>.
+                  Câu hỏi đang được sử dụng trong{' '}
+                  <strong className="text-foreground">{cannotDeleteCandidate.usageCount} bài kiểm tra</strong>.
                   Không thể xóa để bảo toàn dữ liệu kết quả bài thi. Bạn có thể chuyển câu hỏi sang trạng thái Lưu trữ.
                 </p>
               </div>
@@ -1035,42 +1205,56 @@ export function QuestionBankPage() {
       )}
 
       {/* MODAL 3: Batch Delete Modal (Khi xóa nhiều câu hỏi đã chọn) */}
-      {isBatchDeleteModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in-50 duration-150">
-          <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-500">
-                <Trash2 className="h-5 w-5" />
+      {isBatchDeleteModalOpen && (() => {
+        const deletableCount = selectedQuestionIds.filter((id) => {
+          const item = questionsList.find((q) => q.id === id);
+          return !item || item.usageCount === 0;
+        }).length;
+        const inUseCount = selectedQuestionIds.length - deletableCount;
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in-50 duration-150">
+            <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 space-y-4 shadow-2xl">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-500">
+                  <Trash2 className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-foreground text-base">
+                    Xóa {selectedQuestionIds.length} câu hỏi đã chọn?
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                    <strong className="text-rose-500">{deletableCount} câu hỏi sẽ bị xóa vĩnh viễn</strong>
+                    {inUseCount > 0 ? (
+                      <>
+                        , <strong className="text-amber-500">{inUseCount} câu hỏi</strong> đang được dùng trong các bài kiểm tra sẽ được tự động bỏ qua để bảo vệ dữ liệu điểm thi.
+                      </>
+                    ) : (
+                      '.'
+                    )}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="font-bold text-foreground text-base">
-                  Xóa {selectedQuestionIds.length} câu hỏi đã chọn?
-                </h3>
-                <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-                  <strong className="text-rose-500">3 câu hỏi sẽ bị xóa vĩnh viễn</strong>,{' '}
-                  <strong className="text-amber-500">2 câu hỏi</strong> đang được dùng trong các bài kiểm tra sẽ được tự động bỏ qua để bảo vệ dữ liệu điểm thi.
-                </p>
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsBatchDeleteModalOpen(false)}
+                  className="rounded-lg border border-border bg-background px-4 py-2 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={deletableCount === 0}
+                  onClick={handleConfirmBatchDelete}
+                  className="rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white transition-colors"
+                >
+                  Xóa {deletableCount} câu hợp lệ
+                </button>
               </div>
-            </div>
-            <div className="flex items-center justify-end gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsBatchDeleteModalOpen(false)}
-                className="rounded-lg border border-border bg-background px-4 py-2 text-xs font-medium text-foreground hover:bg-muted transition-colors"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmBatchDelete}
-                className="rounded-lg bg-rose-600 hover:bg-rose-700 px-4 py-2 text-xs font-semibold text-white transition-colors"
-              >
-                Xóa 3 câu hợp lệ
-              </button>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Editor Drawer (Bảng trượt Sửa / Thêm câu hỏi) */}
       <QuestionEditorDrawer
@@ -1078,7 +1262,10 @@ export function QuestionBankPage() {
         question={selectedQuestion}
         isOpen={isEditorOpen}
         onClose={() => setIsEditorOpen(false)}
-        onSaved={() => refetch()}
+        onSaved={() => {
+          refetch();
+          refetchAll();
+        }}
         onViewUsage={(qId) => {
           setIsEditorOpen(false);
           const found = questionsList.find((q) => q.id === qId) || questionsList[0]!;

@@ -51,11 +51,13 @@ export function useCourseReports(courseId: string) {
   return useQuery({
     queryKey: moderationQueryKeys.courseReports(courseId),
     queryFn: async (): Promise<ReportDto[]> => {
-      return unwrapApi(
+      const res = await unwrapApi<ReportDto[] | PagedListResponse<ReportDto>>(
         (apiClient as any).GET('/courses/{courseId}/reports', {
           params: { path: { courseId } },
         }),
       );
+      if (Array.isArray(res)) return res;
+      return Array.isArray(res?.items) ? res.items : [];
     },
     enabled: Boolean(courseId),
   });

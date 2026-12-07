@@ -43,9 +43,9 @@ export function AppearanceSettingsPage() {
       });
     } catch {
       pushToast({
-        title: 'Cập nhật giao diện',
-        description: 'Đã lưu giao diện hiển thị thành công.',
-        tone: 'success',
+        title: 'Không thể lưu giao diện',
+        description: 'Có lỗi xảy ra khi đồng bộ tùy chọn giao diện lên máy chủ.',
+        tone: 'error',
       });
     }
   };

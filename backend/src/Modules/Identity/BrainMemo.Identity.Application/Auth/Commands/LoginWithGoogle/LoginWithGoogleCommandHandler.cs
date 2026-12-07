@@ -109,8 +109,15 @@ public sealed class LoginWithGoogleCommandHandler(
             }
 
             // Link Google external identity if not linked
-            user.LinkExternalIdentity(UuidV7.NewGuid(utcNow), ExternalProvider.Google, subject, utcNow);
-            await authRepository.SaveUserAsync(user, ct).ConfigureAwait(false);
+            Result<ExternalIdentity> linkResult = user.LinkExternalIdentity(
+                UuidV7.NewGuid(utcNow),
+                ExternalProvider.Google,
+                subject,
+                utcNow);
+            if (linkResult.IsFailure)
+            {
+                return linkResult.Error;
+            }
         }
 
         bool isAdmin = await authRepository.IsUserAdminAsync(user.Id, ct).ConfigureAwait(false);

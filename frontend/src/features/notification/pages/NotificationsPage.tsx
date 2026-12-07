@@ -2,11 +2,11 @@ import { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Check,
-  SlidersHorizontal,
   Inbox,
 } from 'lucide-react';
 import { EmptyState, useToast } from '@/shared/ui';
 import {
+  formatNotificationContent,
   useDeleteNotificationMutation,
   useMarkAllNotificationsReadMutation,
   useMarkNotificationReadMutation,
@@ -39,16 +39,24 @@ function mapDtoToRichNotification(dto: NotificationDto): RichNotificationItem {
     SYSTEM_ANNOUNCEMENT: { category: 'Hệ thống', categoryType: 'SYSTEM', iconType: 'server' },
   };
 
-  const info = typeCategoryMap[dto.type] || {
-    category: 'Thông báo',
-    categoryType: 'SYSTEM',
-    iconType: 'server',
-  };
+  const subtype = dto.payload?.subtype;
+  const isAccountVerification =
+    subtype === 'ACCOUNT_VERIFICATION_REQUIRED' || subtype === 'ACCOUNT_VERIFIED';
+
+  const info = isAccountVerification
+    ? { category: 'Hệ thống', categoryType: 'SYSTEM' as const, iconType: 'server' as const }
+    : typeCategoryMap[dto.type] || {
+        category: 'Thông báo',
+        categoryType: 'SYSTEM',
+        iconType: 'server',
+      };
 
   const createdTime = new Date(dto.createdAt).getTime();
   const diffHours = (Date.now() - createdTime) / (1000 * 60 * 60);
   const timeSection: RichNotificationItem['timeSection'] =
     diffHours < 24 ? 'TODAY' : diffHours < 24 * 7 ? 'THIS_WEEK' : 'OLDER';
+
+  const { title, body } = formatNotificationContent(dto);
 
   return {
     id: dto.id,
@@ -57,8 +65,8 @@ function mapDtoToRichNotification(dto: NotificationDto): RichNotificationItem {
     timeAgo: new Date(dto.createdAt).toLocaleDateString('vi-VN'),
     isUnread: !dto.readAt,
     iconType: info.iconType,
-    title: dto.title || 'Thông báo mới',
-    body: dto.body || '',
+    title,
+    body,
     timeSection,
   };
 }
@@ -323,20 +331,6 @@ export function NotificationsPage() {
           >
             <Check className="w-4 h-4 text-zinc-400" />
             <span>Đánh dấu tất cả đã đọc</span>
-          </button>
-
-          <button
-            type="button"
-            aria-label="Bộ lọc nâng cao"
-            onClick={() =>
-              pushToast({
-                title: 'Bộ lọc nâng cao đang được cập nhật',
-                tone: 'default',
-              })
-            }
-            className="p-2 rounded-lg border border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800/60 transition-colors"
-          >
-            <SlidersHorizontal className="w-4 h-4" />
           </button>
         </div>
       </div>

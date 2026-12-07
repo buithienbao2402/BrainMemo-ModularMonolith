@@ -71,7 +71,12 @@ public sealed class GetMyGradebookQueryHandler(
             plos,
             outcomeWeights);
 
-        // Record COMPONENT_FINAL records for persistence
+        // Record COMPONENT_FINAL records for persistence (skip overwriting manual overrides)
+        var existingFinals = studentRecords
+            .Where(r => r.RecordType == GradeRecordType.ComponentFinal)
+            .GroupBy(r => r.ComponentId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(r => r.UpdatedAt).First());
+
         foreach (var compItem in gradebook.Components)
         {
             if (compItem.Final.HasValue)
@@ -79,6 +84,12 @@ public sealed class GetMyGradebookQueryHandler(
                 var comp = components.FirstOrDefault(c => c.SourceBlockId == compItem.BlockId);
                 if (comp != null)
                 {
+                    if (existingFinals.TryGetValue(comp.Id, out var existingFinal)
+                        && (existingFinal.Feedback?.StartsWith("[MANUAL]", StringComparison.Ordinal) ?? false))
+                    {
+                        continue;
+                    }
+
                     var finalRecord = new GradeRecord(
                         id: Guid.NewGuid(),
                         userId: request.UserId,

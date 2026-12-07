@@ -27,13 +27,13 @@ export function QuestionUsageDrawer({
   questionId,
   isOpen,
   onClose,
-  questionStem = 'Khi thực thi một hàm trong Python, nếu biến không được tìm thấy trong Local Scope, trình thông dịch sẽ tìm kiếm...',
-  questionTypeLabel = 'Trắc nghiệm một đáp án',
-  tags = ['LEGB', 'Scope'],
-  difficulty = 'Trung bình',
+  questionStem = '',
+  questionTypeLabel = '',
+  tags = [],
+  difficulty = '',
   points = 1.0,
 }: QuestionUsageDrawerProps) {
-  const { data: usage } = useQuestionUsageQuery(courseId, questionId);
+  const { data: usage, isLoading } = useQuestionUsageQuery(courseId, questionId);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -47,41 +47,10 @@ export function QuestionUsageDrawer({
 
   if (!isOpen) return null;
 
-  const attemptCount = usage?.attemptCount ?? 342;
-  const quizCount = usage?.quizCount ?? 4;
-  const correctRate = usage?.correctRate ?? 68;
-
-  // Options breakdown according to design screenshot
-  const optionsDistribution = [
-    { label: 'A. Global Scope', percent: 18, count: 62, isCorrect: false },
-    { label: 'B. Enclosing Scope', percent: 68, count: 233, isCorrect: true },
-    { label: 'C. Built-in Scope', percent: 10, count: 34, isCorrect: false },
-    { label: 'D. Module Scope', percent: 4, count: 13, isCorrect: false },
-  ];
-
-  // Associated quizzes
-  const associatedQuizzes = [
-    {
-      title: 'Kiểm tra Giữa kỳ - Lập trình Python',
-      chapter: 'Chương 4: Hàm & Phạm vi biến',
-      rate: '72% đúng',
-    },
-    {
-      title: 'Quiz nhanh 15 phút: Scope & Closures',
-      chapter: 'Chương 4: Hàm & Phạm vi biến',
-      rate: '65% đúng',
-    },
-    {
-      title: 'Đề ôn tập Tổng hợp Module 2',
-      chapter: 'Chương 6: Cấu trúc nâng cao',
-      rate: '60% đúng',
-    },
-    {
-      title: 'Bài đánh giá Năng lực Đầu vào (Placement Test)',
-      chapter: 'Tổng quan',
-      rate: '70% đúng',
-    },
-  ];
+  const quizzes = ((usage as any)?.quizzes ?? []) as Array<{ blockId: string; title: string }>;
+  const attemptCount = usage?.attemptCount ?? 0;
+  const quizCount = usage?.quizCount ?? quizzes.length;
+  const correctRate = usage?.correctRate ?? null;
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs transition-opacity animate-in fade-in-50 duration-200">
@@ -169,58 +138,11 @@ export function QuestionUsageDrawer({
                 </div>
               </div>
               <div className="font-serif text-2xl sm:text-3xl font-bold text-emerald-500 dark:text-emerald-400">
-                {correctRate}%
+                {correctRate !== null ? `${Math.round(correctRate)}%` : '—'}
               </div>
-              <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                Đạt chuẩn yêu cầu
+              <div className="text-[11px] text-muted-foreground font-medium">
+                {attemptCount > 0 ? 'Dữ liệu thực tế từ lượt làm' : 'Chưa có lượt làm bài'}
               </div>
-            </div>
-          </div>
-
-          {/* Distribution of Options */}
-          <div className="space-y-3 pt-2">
-            <h4 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
-              <BarChart2 className="h-3.5 w-3.5" />
-              <span>Phân bổ phương án lựa chọn</span>
-            </h4>
-
-            <div className="space-y-2.5">
-              {optionsDistribution.map((opt, idx) => (
-                <div
-                  key={idx}
-                  className={`rounded-xl border p-3 space-y-1.5 transition-colors ${
-                    opt.isCorrect
-                      ? 'border-emerald-500/40 bg-emerald-500/5 dark:bg-emerald-950/20'
-                      : 'border-border bg-muted/20'
-                  }`}
-                >
-                  <div className="flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2">
-                      <span className={`font-semibold ${opt.isCorrect ? 'text-emerald-500 dark:text-emerald-400 font-bold' : 'text-foreground'}`}>
-                        {opt.label}
-                      </span>
-                      {opt.isCorrect && (
-                        <span className="rounded bg-emerald-500 text-white font-bold text-[9px] px-1.5 py-0.2">
-                          ✓ ĐÁP ÁN ĐÚNG
-                        </span>
-                      )}
-                    </div>
-                    <span className="font-medium text-muted-foreground">
-                      <strong className="text-foreground">{opt.percent}%</strong> ({opt.count} bạn)
-                    </span>
-                  </div>
-
-                  {/* Progress bar */}
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
-                    <div
-                      className={`h-full rounded-full transition-all duration-500 ${
-                        opt.isCorrect ? 'bg-emerald-500' : 'bg-muted-foreground/30'
-                      }`}
-                      style={{ width: `${opt.percent}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
             </div>
           </div>
 
@@ -234,37 +156,29 @@ export function QuestionUsageDrawer({
               <span className="text-[11px] font-normal lowercase">{quizCount} đề thi</span>
             </div>
 
-            <div className="space-y-2.5">
-              {associatedQuizzes.map((q, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-xl border border-border bg-muted/20 p-3.5 flex flex-col gap-2 transition-all hover:border-brand-orange/40 hover:bg-muted/40"
-                >
-                  <div className="flex items-start justify-between gap-3">
+            {isLoading ? (
+              <div className="text-xs text-muted-foreground py-4">Đang tải dữ liệu sử dụng...</div>
+            ) : quizzes.length === 0 ? (
+              <div className="rounded-xl border border-border bg-muted/20 p-4 text-xs text-muted-foreground text-center">
+                Câu hỏi này chưa được gắn vào bài kiểm tra nào.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {quizzes.map((q) => (
+                  <div
+                    key={q.blockId}
+                    className="rounded-xl border border-border bg-muted/20 p-3.5 flex items-center justify-between gap-3 transition-all hover:border-brand-orange/40 hover:bg-muted/40"
+                  >
                     <div>
                       <h5 className="font-semibold text-foreground text-xs sm:text-sm">
-                        {q.title}
+                        {q.title || 'Bài kiểm tra'}
                       </h5>
-                      <p className="text-[11px] text-muted-foreground mt-0.5">
-                        {q.chapter}
-                      </p>
                     </div>
-                    <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-500 shrink-0">
-                      {q.rate}
-                    </span>
+                    <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
                   </div>
-
-                  <a
-                    href="#quiz"
-                    onClick={(e) => e.preventDefault()}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-orange hover:text-[#ea6d10] pt-1"
-                  >
-                    <span>Xem đề thi</span>
-                    <ChevronRight className="h-3 w-3" />
-                  </a>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
 
         </div>

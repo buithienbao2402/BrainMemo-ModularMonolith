@@ -65,7 +65,23 @@ export function LatestReviewsSection() {
                   {/* User header */}
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      {rev.reviewerAvatarUrl ? (
+                      {rev.reviewerUserId ? (
+                        <Link to={`/users/${rev.reviewerUserId}`} className="shrink-0 group">
+                          {rev.reviewerAvatarUrl ? (
+                            <img
+                              src={rev.reviewerAvatarUrl}
+                              alt={rev.reviewerDisplayName}
+                              className="h-8 w-8 rounded-full object-cover border border-border group-hover:ring-2 group-hover:ring-brand-orange/40 transition-all"
+                            />
+                          ) : (
+                            <div
+                              className={`flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold text-white group-hover:ring-2 group-hover:ring-brand-orange/40 transition-all ${bgColor}`}
+                            >
+                              {getInitials(rev.reviewerDisplayName)}
+                            </div>
+                          )}
+                        </Link>
+                      ) : rev.reviewerAvatarUrl ? (
                         <img
                           src={rev.reviewerAvatarUrl}
                           alt={rev.reviewerDisplayName}
@@ -79,9 +95,18 @@ export function LatestReviewsSection() {
                         </div>
                       )}
                       <div>
-                        <p className="font-bold text-xs sm:text-sm text-foreground">
-                          {rev.reviewerDisplayName}
-                        </p>
+                        {rev.reviewerUserId ? (
+                          <Link
+                            to={`/users/${rev.reviewerUserId}`}
+                            className="font-bold text-xs sm:text-sm text-foreground hover:text-brand-orange transition-colors"
+                          >
+                            {rev.reviewerDisplayName}
+                          </Link>
+                        ) : (
+                          <p className="font-bold text-xs sm:text-sm text-foreground">
+                            {rev.reviewerDisplayName}
+                          </p>
+                        )}
                         <p className="text-[11px] text-muted-foreground">
                           {formatReviewTime(rev.createdAt)}
                         </p>

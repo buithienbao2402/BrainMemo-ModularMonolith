@@ -16,6 +16,7 @@ import {
   FileQuestion,
   AlertTriangle,
 } from 'lucide-react';
+import { apiClient, unwrapApi } from '@/shared/api';
 import {
   Input,
   Button,
@@ -139,16 +140,16 @@ export function CourseResourceDetailPage({ courseId }: CourseResourceDetailPageP
 
   const isMock = import.meta.env.VITE_USE_MOCK === 'true';
 
-  // Merge server resources with extended mockup data (only fallback in mock mode)
+  // Merge server resources (only fallback to mock in mock mode)
   const resourcesList: ExtendedResourceItem[] = useMemo(() => {
     if (serverResources && serverResources.length > 0) {
       return serverResources.map((sr) => ({
         ...sr,
-        id: sr.id || `res-${Math.random()}`,
+        id: sr.id || '',
         originalFilename: sr.originalFilename || 'Tệp không tên',
-        usageLocation: sr.id === 'res-in-use' ? 'Chương 1: Giới thiệu' : 'Chưa sử dụng',
-        usageCount: sr.id === 'res-in-use' ? 1 : 0,
-        isInUse: sr.id === 'res-in-use',
+        usageLocation: (sr as any).usageLocation || 'Tài nguyên khóa học',
+        usageCount: (sr as any).usageCount ?? 0,
+        isInUse: Boolean((sr as any).isInUse),
       }));
     }
     return isMock ? DEFAULT_EXTENDED_RESOURCES : [];
@@ -180,7 +181,9 @@ export function CourseResourceDetailPage({ courseId }: CourseResourceDetailPageP
     return resourcesList.reduce((acc, r) => acc + (r.sizeBytes || 0), 0);
   }, [resourcesList]);
 
-  const totalSizeGb = (totalSizeBytes / (1024 * 1024 * 1024)).toFixed(1).replace('.', ',');
+  const totalSizeGb = (totalSizeBytes / (1024 * 1024 * 1024)).toFixed(2).replace('.', ',');
+  const quotaBytes = 5 * 1024 * 1024 * 1024; // 5 GB
+  const usedQuotaPercent = Math.min(100, Math.round((totalSizeBytes / quotaBytes) * 100));
 
   // Count by kind
   const countsByKind = useMemo(() => {
@@ -331,7 +334,7 @@ export function CourseResourceDetailPage({ courseId }: CourseResourceDetailPageP
     }
   };
 
-  const courseTitle = (course as any)?.title || course?.name || 'Python cơ bản cho người mới';
+  const courseTitle = (course as any)?.title || course?.name || 'Khóa học';
 
   return (
     <div className="min-h-screen bg-background text-foreground font-sans px-4 sm:px-8 py-8 space-y-6 max-w-7xl mx-auto pb-24">
@@ -399,10 +402,10 @@ export function CourseResourceDetailPage({ courseId }: CourseResourceDetailPageP
               {totalSizeGb} <span className="text-lg font-normal text-muted-foreground">GB</span>
             </div>
             <div className="h-1.5 w-full bg-muted/50 rounded-full overflow-hidden">
-              <div style={{ width: '50%' }} className="h-full bg-[#ff7a1a] rounded-full" />
+              <div style={{ width: `${usedQuotaPercent}%` }} className="h-full bg-[#ff7a1a] rounded-full" />
             </div>
             <div className="text-xs text-muted-foreground">
-              Đang dùng 50% hạn mức (Tối đa 2,4 GB)
+              Đang dùng {usedQuotaPercent}% hạn mức (Tối đa 5 GB)
             </div>
           </div>
         </div>
@@ -652,12 +655,34 @@ export function CourseResourceDetailPage({ courseId }: CourseResourceDetailPageP
                           <button
                             type="button"
                             title="Xem tệp"
-                            onClick={() => {
-                              pushToast({
-                                title: 'Xem trước tệp',
-                                description: `Đang mở tệp "${res.originalFilename}".`,
-                                tone: 'default',
-                              });
+                            onClick={async () => {
+                              if (isMock) {
+                                pushToast({
+                                  title: 'Xem trước tệp',
+                                  description: `Đang mở tệp "${res.originalFilename}".`,
+                                  tone: 'default',
+                                });
+                                return;
+                              }
+                              try {
+                                const data = await unwrapApi(
+                                  (apiClient as any).GET('/courses/{courseId}/resources/{id}/download-url', {
+                                    params: { path: { courseId, id: res.id } },
+                                  })
+                                ) as { downloadUrl?: string; url?: string };
+                                const url = data?.downloadUrl || data?.url;
+                                if (url) {
+                                  window.open(url, '_blank', 'noopener,noreferrer');
+                                } else {
+                                  throw new Error('Missing URL');
+                                }
+                              } catch (err: any) {
+                                pushToast({
+                                  title: 'Không thể mở tệp',
+                                  description: err?.detail || err?.message || 'Không lấy được liên kết tải tệp.',
+                                  tone: 'error',
+                                });
+                              }
                             }}
                             className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                           >
@@ -718,7 +743,7 @@ export function CourseResourceDetailPage({ courseId }: CourseResourceDetailPageP
 
       {/* 6. FLOATING MULTI-SELECT BAR (Image 4) */}
       {selectedIds.size > 0 && (
-        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-5 py-2.5 rounded-full bg-[#181d28] border border-border shadow-2xl text-foreground text-xs animate-in slide-in-from-bottom-4 duration-150">
+        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-5 py-2.5 rounded-full bg-card border border-border shadow-2xl text-foreground text-xs animate-in slide-in-from-bottom-4 duration-150">
           <span className="h-2.5 w-2.5 rounded-full bg-[#ff7a1a] shrink-0" />
           <span className="font-semibold text-foreground whitespace-nowrap">
             Đã chọn {selectedIds.size} tệp · {totalSelectedMb} MB

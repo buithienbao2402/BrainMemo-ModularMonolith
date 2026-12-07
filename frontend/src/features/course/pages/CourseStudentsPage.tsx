@@ -71,6 +71,8 @@ export function CourseStudentsPage() {
       ? 'PENDING_APPROVAL'
       : activeTab === 'INVITED'
       ? 'INVITED'
+      : activeTab === 'LEFT'
+      ? 'LEFT'
       : 'REMOVED';
 
   const {
@@ -185,19 +187,47 @@ export function CourseStudentsPage() {
     }
   };
 
-  const handleBulkDelete = () => {
-    pushToast({
-      title: 'Đã xóa các học viên đã chọn',
-      description: `Đã xóa ${selectedIds.length} học viên khỏi khóa học.`,
-      tone: 'default',
-    });
-    setSelectedIds([]);
-    setIsBulkDeleteModalOpen(false);
-    refetch();
+  const handleBulkDelete = async () => {
+    const targetUserIds = items
+      .filter((item) => item.id && selectedIds.includes(item.id))
+      .map((item) => item.user?.id)
+      .filter((uid): uid is string => Boolean(uid));
+
+    if (targetUserIds.length === 0) {
+      setSelectedIds([]);
+      setIsBulkDeleteModalOpen(false);
+      return;
+    }
+
+    try {
+      await Promise.all(targetUserIds.map((uid) => removeLearner(uid)));
+      pushToast({
+        title: 'Đã xóa các học viên đã chọn',
+        description: `Đã xóa ${targetUserIds.length} học viên khỏi khóa học.`,
+        tone: 'default',
+      });
+      setSelectedIds([]);
+      setIsBulkDeleteModalOpen(false);
+      refetch();
+    } catch {
+      pushToast({
+        title: 'Không thể xóa một số học viên',
+        description: 'Đã xảy ra lỗi khi xóa hàng loạt học viên.',
+        tone: 'error',
+      });
+      setIsBulkDeleteModalOpen(false);
+      refetch();
+    }
   };
 
   const items = enrollmentsData?.items || [];
   const filteredItems = items.filter((item) => {
+    if (activeTab === 'COMPLETED') {
+      const progress = (item as any).progressPercent;
+      if (typeof progress !== 'number' || progress < 100) {
+        return false;
+      }
+    }
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase();
     const nameMatch = item.user?.displayName?.toLowerCase().includes(q);
@@ -332,7 +362,7 @@ export function CourseStudentsPage() {
             <span>Đã hoàn thành</span>
             {activeTab === 'COMPLETED' && (
               <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#ff7a1a] text-white">
-                {items.length}
+                {filteredItems.length}
               </span>
             )}
           </button>
@@ -597,7 +627,21 @@ export function CourseStudentsPage() {
                       {/* Student Info */}
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-3">
-                          {item.user?.avatarUrl ? (
+                          {item.user?.id ? (
+                            <Link to={`/users/${item.user.id}`} className="shrink-0 group">
+                              {item.user?.avatarUrl ? (
+                                <img
+                                  src={item.user.avatarUrl}
+                                  alt=""
+                                  className="h-9 w-9 rounded-full object-cover shrink-0 group-hover:ring-2 group-hover:ring-brand-orange/40 transition-all"
+                                />
+                              ) : (
+                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted font-bold text-xs text-foreground group-hover:ring-2 group-hover:ring-brand-orange/40 transition-all">
+                                  {initials || 'HV'}
+                                </div>
+                              )}
+                            </Link>
+                          ) : item.user?.avatarUrl ? (
                             <img
                               src={item.user.avatarUrl}
                               alt=""
@@ -610,9 +654,18 @@ export function CourseStudentsPage() {
                           )}
                           <div>
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <p className="font-semibold text-foreground text-sm leading-tight">
-                                {studentName}
-                              </p>
+                              {item.user?.id ? (
+                                <Link
+                                  to={`/users/${item.user.id}`}
+                                  className="font-semibold text-foreground text-sm leading-tight hover:text-brand-orange transition-colors"
+                                >
+                                  {studentName}
+                                </Link>
+                              ) : (
+                                <p className="font-semibold text-foreground text-sm leading-tight">
+                                  {studentName}
+                                </p>
+                              )}
                               {displayData.isPending && (
                                 <span className="bg-amber-500/20 text-amber-600 dark:text-amber-400 text-[10px] font-semibold px-1.5 py-0.5 rounded">
                                   Yêu cầu mới

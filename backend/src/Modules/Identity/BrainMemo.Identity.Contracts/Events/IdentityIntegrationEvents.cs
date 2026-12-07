@@ -22,6 +22,14 @@ public sealed record EmailVerificationRequested(
     string RawToken) : IntegrationEvent(EventId, OccurredAt);
 
 /// <summary>
+/// Emitted after commit when a user successfully verifies their email address.
+/// </summary>
+public sealed record EmailVerified(
+    Guid EventId,
+    DateTimeOffset OccurredAt,
+    Guid UserId) : IntegrationEvent(EventId, OccurredAt);
+
+/// <summary>
 /// Emitted in-process (non-Outbox) with raw reset token held strictly in memory for Notification delivery.
 /// </summary>
 public sealed record PasswordResetRequested(

@@ -414,6 +414,53 @@ export function useCourseGradebook(courseId: string) {
   });
 }
 
+export interface SetManualComponentScoreRequest {
+  score: number;
+  feedback?: string | null;
+}
+
+export function useSetManualComponentScore(courseId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      blockId,
+      userId,
+      payload,
+    }: {
+      blockId: string;
+      userId: string;
+      payload: SetManualComponentScoreRequest;
+    }): Promise<void> => {
+      return unwrapApi(
+        (apiClient as any).PUT(
+          '/courses/{courseId}/assessment/components/{blockId}/students/{userId}/score',
+          {
+            params: { path: { courseId, blockId, userId } },
+            body: payload,
+          },
+        ),
+      );
+    },
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.assessment.courseGradebook(courseId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.assessment.gradebookMe(courseId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.assessment.studentGradebook(courseId, variables.userId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.assessment.componentScores(courseId, variables.blockId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.assessment.stats(courseId),
+      });
+    },
+  });
+}
+
 export function useComponentScores(courseId: string, blockId: string) {
   return useQuery({
     queryKey: queryKeys.assessment.componentScores(courseId, blockId),
@@ -609,37 +656,40 @@ export function useDeletePlo(courseId: string) {
 // ==================== STATS & EXPORT ====================
 
 export interface ScoreRangeStatsDto {
-  rangeLabel: string;
-  minScore: number;
-  maxScore: number;
+  range?: string;
+  rangeLabel?: string;
+  minScore?: number;
+  maxScore?: number;
   count: number;
-  percentage: number;
+  percentage?: number;
 }
 
 export interface HardestQuestionDto {
   questionId: string;
   stem: string;
-  questionType: string;
-  totalAttempts: number;
-  correctAttempts: number;
-  averageScore: number;
-  maxPoints: number;
-  errorRate: number;
+  questionType?: string;
+  totalAttempts?: number;
+  correctAttempts?: number;
+  averageScore?: number;
+  maxPoints?: number;
+  errorRate?: number;
+  failureRate?: number;
 }
 
 export interface CloPassRateDto {
   cloId: string;
   code: string;
   bloomLevelCode?: string | null;
-  totalStudents: number;
-  passedStudents: number;
+  totalStudents?: number;
+  passedStudents?: number;
   passRate: number;
 }
 
 export interface LevelDistributionDto {
-  classification: string;
+  level?: string;
+  classification?: string;
   count: number;
-  percentage: number;
+  percentage?: number;
 }
 
 export interface AssessmentStatsDto {

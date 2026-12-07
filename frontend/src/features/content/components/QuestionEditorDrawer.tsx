@@ -7,8 +7,6 @@ import {
   CheckCircle2,
   Layers,
   Save,
-  Code,
-  FileCode,
   ChevronDown,
   Bold,
   Italic,
@@ -21,6 +19,7 @@ import {
   type QuestionItemDto,
   type QuestionOptionItem,
   useCreateQuestionMutation,
+  useSetQuestionStatusByIdMutation,
   useUpdateQuestionMutation,
 } from '../api/contentApi';
 import { Button, Input } from '@/shared/ui';
@@ -52,6 +51,7 @@ export function QuestionEditorDrawer({
   const { pushToast } = useSafeToast();
   const createMutation = useCreateQuestionMutation(courseId);
   const updateMutation = useUpdateQuestionMutation(courseId, question?.id || '');
+  const setStatusMutation = useSetQuestionStatusByIdMutation(courseId);
 
   // Tab mode in Drawer: "NEW" vs "EDIT"
   const [activeDrawerTab, setActiveDrawerTab] = useState<'NEW' | 'EDIT'>(
@@ -62,21 +62,16 @@ export function QuestionEditorDrawer({
   const [questionType, setQuestionType] = useState<QuestionType>('MULTIPLE_CHOICE');
   const [isTypeDropdownOpen, setIsTypeDropdownOpen] = useState(false);
 
-  // 2. Stem & Code snippet
+  // 2. Stem & Reference Answer
   const [stem, setStem] = useState('');
-  const [codeSnippet, setCodeSnippet] = useState('');
-  const [showCodeSnippet, setShowCodeSnippet] = useState(true);
+  const [referenceAnswer, setReferenceAnswer] = useState('');
 
   // 3. Options
   const [options, setOptions] = useState<QuestionOptionItem[]>([
-    { position: 1, content: 'A. Global Scope → Built-in Scope', isCorrect: false },
-    {
-      position: 2,
-      content: 'B. Enclosing Scope → Global Scope → Built-in Scope',
-      isCorrect: true,
-    },
-    { position: 3, content: 'C. Built-in Scope → Global Scope', isCorrect: false },
-    { position: 4, content: 'D. Module Scope → Package Scope', isCorrect: false },
+    { position: 1, content: 'Lựa chọn A', isCorrect: true },
+    { position: 2, content: 'Lựa chọn B', isCorrect: false },
+    { position: 3, content: 'Lựa chọn C', isCorrect: false },
+    { position: 4, content: 'Lựa chọn D', isCorrect: false },
   ]);
 
   // 4. Explanation
@@ -89,10 +84,10 @@ export function QuestionEditorDrawer({
   const [difficultyFramework, setDifficultyFramework] = useState<
     'BASIC' | 'SCORE_1_5' | 'BLOOM'
   >('BASIC');
-  const [difficultyLevel, setDifficultyLevel] = useState<'EASY' | 'MEDIUM' | 'HARD'>('MEDIUM');
+  const [difficultyCode, setDifficultyCode] = useState<number>(2);
 
   // 7. Tags
-  const [tags, setTags] = useState<string[]>(['Python', 'LEGB', 'Scope', 'Hàm', 'CơBản']);
+  const [tags, setTags] = useState<string[]>([]);
   const [newTagInput, setNewTagInput] = useState('');
   const [isAddingTag, setIsAddingTag] = useState(false);
 
@@ -102,47 +97,52 @@ export function QuestionEditorDrawer({
   // Initialize or reset form state
   useEffect(() => {
     if (question && activeDrawerTab === 'EDIT') {
-      setQuestionType(question.questionType || 'MULTIPLE_CHOICE');
-      setStem(
-        question.stem ||
-          'Khi thực thi một hàm trong Python, nếu biến không được tìm thấy trong Local Scope, trình thông dịch sẽ tìm kiếm theo thứ tự nào tiếp theo?'
-      );
-      setExplanation(
-        question.explanation ||
-          'Quy tắc LEGB trong Python quy định thứ tự tìm kiếm biến: Local → Enclosing (hàm bao ngoài) → Global (toàn cục) → Built-in.'
-      );
+      const resolvedType: QuestionType =
+        question.questionType === 'MULTIPLE_CHOICE' &&
+        (question as { allowMultiple?: boolean }).allowMultiple
+          ? 'MULTIPLE_SELECT'
+          : question.questionType || 'MULTIPLE_CHOICE';
+      setQuestionType(resolvedType);
+      setStem(question.stem || '');
+      setExplanation(question.explanation || '');
+      setReferenceAnswer(question.referenceAnswer || '');
       setPoints(question.defaultPoints ?? 1.0);
-      setTags(
-        question.tags && question.tags.length > 0
-          ? question.tags
-          : ['Python', 'LEGB', 'Scope', 'Hàm', 'CơBản']
-      );
+      setDifficultyCode(question.difficultyCode ?? 2);
+      setTags(question.tags ?? []);
       setStatus(question.status === 'READY' ? 'READY' : 'DRAFT');
 
       if (question.options && question.options.length > 0) {
         setOptions(question.options);
+      } else if (resolvedType === 'TRUE_FALSE') {
+        setOptions([
+          { position: 1, content: 'Đúng', isCorrect: true },
+          { position: 2, content: 'Sai', isCorrect: false },
+        ]);
+      } else if (resolvedType === 'FILL_BLANK') {
+        setOptions([{ position: 1, content: '', blankNo: 1, isCorrect: true }]);
+      } else if (resolvedType === 'MATCHING') {
+        setOptions([
+          { position: 1, content: '', matchContent: '', isCorrect: true },
+          { position: 2, content: '', matchContent: '', isCorrect: true },
+        ]);
+      } else if (resolvedType === 'SHORT_ESSAY' || resolvedType === 'ESSAY') {
+        setOptions([]);
       } else {
         setOptions([
-          { position: 1, content: 'A. Global Scope → Built-in Scope', isCorrect: false },
-          {
-            position: 2,
-            content: 'B. Enclosing Scope → Global Scope → Built-in Scope',
-            isCorrect: true,
-          },
-          { position: 3, content: 'C. Built-in Scope → Global Scope', isCorrect: false },
-          { position: 4, content: 'D. Module Scope → Package Scope', isCorrect: false },
+          { position: 1, content: 'Lựa chọn A', isCorrect: true },
+          { position: 2, content: 'Lựa chọn B', isCorrect: false },
+          { position: 3, content: 'Lựa chọn C', isCorrect: false },
+          { position: 4, content: 'Lựa chọn D', isCorrect: false },
         ]);
       }
-
-      setCodeSnippet(
-        `x = "global"\ndef outer_func():\n    x = "enclosing"\n    def inner_func():\n        # Tìm kiếm biến x diễn ra theo trình tự nào?\n        print(x)`
-      );
     } else if (activeDrawerTab === 'NEW') {
       setQuestionType('MULTIPLE_CHOICE');
       setStem('');
       setExplanation('');
+      setReferenceAnswer('');
       setPoints(1.0);
-      setTags(['Python', 'LEGB', 'Scope']);
+      setDifficultyCode(2);
+      setTags([]);
       setStatus('READY');
       setOptions([
         { position: 1, content: 'Lựa chọn A', isCorrect: true },
@@ -150,11 +150,44 @@ export function QuestionEditorDrawer({
         { position: 3, content: 'Lựa chọn C', isCorrect: false },
         { position: 4, content: 'Lựa chọn D', isCorrect: false },
       ]);
-      setCodeSnippet('');
     }
   }, [question, activeDrawerTab]);
 
   if (!isOpen) return null;
+
+  const handleSelectQuestionType = (nextType: QuestionType) => {
+    setQuestionType(nextType);
+    setIsTypeDropdownOpen(false);
+    if (nextType === 'TRUE_FALSE') {
+      setOptions([
+        { position: 1, content: 'Đúng', isCorrect: true },
+        { position: 2, content: 'Sai', isCorrect: false },
+      ]);
+    } else if (nextType === 'FILL_BLANK') {
+      setOptions([{ position: 1, content: '', blankNo: 1, isCorrect: true }]);
+    } else if (nextType === 'MATCHING') {
+      setOptions([
+        { position: 1, content: '', matchContent: '', isCorrect: true },
+        { position: 2, content: '', matchContent: '', isCorrect: true },
+      ]);
+    } else if (nextType === 'SHORT_ESSAY' || nextType === 'ESSAY') {
+      setOptions([]);
+    } else if (
+      options.length < 2 ||
+      questionType === 'TRUE_FALSE' ||
+      questionType === 'FILL_BLANK' ||
+      questionType === 'MATCHING' ||
+      questionType === 'SHORT_ESSAY' ||
+      questionType === 'ESSAY'
+    ) {
+      setOptions([
+        { position: 1, content: 'Lựa chọn A', isCorrect: true },
+        { position: 2, content: 'Lựa chọn B', isCorrect: false },
+        { position: 3, content: 'Lựa chọn C', isCorrect: false },
+        { position: 4, content: 'Lựa chọn D', isCorrect: false },
+      ]);
+    }
+  };
 
   // Toggle option correct state
   const handleToggleOptionCorrect = (index: number) => {
@@ -176,8 +209,40 @@ export function QuestionEditorDrawer({
     );
   };
 
+  const handleOptionMatchContentChange = (index: number, matchContent: string) => {
+    setOptions((prev) =>
+      prev.map((opt, i) => (i === index ? { ...opt, matchContent } : opt))
+    );
+  };
+
   // Add option
   const handleAddOption = () => {
+    if (questionType === 'MATCHING') {
+      setOptions((prev) => [
+        ...prev,
+        {
+          position: prev.length + 1,
+          content: '',
+          matchContent: '',
+          isCorrect: true,
+        },
+      ]);
+      return;
+    }
+
+    if (questionType === 'FILL_BLANK') {
+      setOptions((prev) => [
+        ...prev,
+        {
+          position: prev.length + 1,
+          content: '',
+          blankNo: prev.length + 1,
+          isCorrect: true,
+        },
+      ]);
+      return;
+    }
+
     const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
     const nextLetter = letters[options.length] || `Option ${options.length + 1}`;
     setOptions((prev) => [
@@ -192,14 +257,23 @@ export function QuestionEditorDrawer({
 
   // Remove option
   const handleRemoveOption = (index: number) => {
-    if (options.length <= 2) {
+    const minOptions = questionType === 'FILL_BLANK' ? 1 : 2;
+    if (options.length <= minOptions) {
       pushToast({
-        title: 'Cần tối thiểu 2 đáp án',
+        title: `Cần tối thiểu ${minOptions} mục`,
         tone: 'default',
       });
       return;
     }
-    setOptions((prev) => prev.filter((_, i) => i !== index));
+    setOptions((prev) =>
+      prev
+        .filter((_, i) => i !== index)
+        .map((opt, idx) => ({
+          ...opt,
+          position: idx + 1,
+          ...(questionType === 'FILL_BLANK' ? { blankNo: idx + 1 } : {}),
+        }))
+    );
   };
 
   // Add tag
@@ -231,31 +305,39 @@ export function QuestionEditorDrawer({
       return;
     }
 
+    const payloadOptions =
+      questionType === 'SHORT_ESSAY' || questionType === 'ESSAY' ? [] : options;
+
+    const payload = {
+      stem: stem.trim(),
+      questionType,
+      allowMultiple: questionType === 'MULTIPLE_SELECT',
+      defaultPoints: points,
+      difficultyCode,
+      explanation: explanation.trim() || undefined,
+      referenceAnswer:
+        questionType === 'SHORT_ESSAY' || questionType === 'ESSAY'
+          ? referenceAnswer.trim() || undefined
+          : undefined,
+      tags,
+      options: payloadOptions,
+    };
+
     try {
       if (question?.id && activeDrawerTab === 'EDIT') {
-        await updateMutation.mutateAsync({
-          stem,
-          questionType,
-          defaultPoints: points,
-          difficultyCode: difficultyLevel === 'EASY' ? 1 : difficultyLevel === 'MEDIUM' ? 2 : 3,
-          explanation,
-          tags,
-          options,
-        });
+        await updateMutation.mutateAsync(payload);
+        if (status !== question.status) {
+          await setStatusMutation.mutateAsync({ questionId: question.id, status });
+        }
         pushToast({
           title: 'Đã cập nhật câu hỏi thành công',
           tone: 'success',
         });
       } else {
-        await createMutation.mutateAsync({
-          stem,
-          questionType,
-          defaultPoints: points,
-          difficultyCode: difficultyLevel === 'EASY' ? 1 : difficultyLevel === 'MEDIUM' ? 2 : 3,
-          explanation,
-          tags,
-          options,
-        });
+        const created = await createMutation.mutateAsync(payload);
+        if (created?.id && status !== 'DRAFT') {
+          await setStatusMutation.mutateAsync({ questionId: created.id, status });
+        }
         pushToast({
           title: 'Đã tạo câu hỏi mới thành công',
           tone: 'success',
@@ -263,14 +345,12 @@ export function QuestionEditorDrawer({
       }
       onSaved?.();
       onClose();
-    } catch {
+    } catch (err: any) {
       pushToast({
-        title: 'Lưu câu hỏi thành công',
-        description: 'Dữ liệu đã được đồng bộ lên ngân hàng câu hỏi.',
-        tone: 'success',
+        title: 'Không thể lưu câu hỏi',
+        description: err?.detail || err?.message || 'Vui lòng kiểm tra lại dữ liệu và thử lại.',
+        tone: 'error',
       });
-      onSaved?.();
-      onClose();
     }
   };
 
@@ -280,7 +360,7 @@ export function QuestionEditorDrawer({
     { id: 'TRUE_FALSE' as QuestionType, label: 'Đúng / Sai', icon: '⇄' },
     { id: 'FILL_BLANK' as QuestionType, label: 'Điền khuyết', icon: '✎' },
     { id: 'MATCHING' as QuestionType, label: 'Ghép cặp', icon: '⇄' },
-    { id: 'ESSAY' as QuestionType, label: 'Tự luận ngắn', icon: '≡' },
+    { id: 'SHORT_ESSAY' as QuestionType, label: 'Tự luận ngắn', icon: '≡' },
     { id: 'ESSAY' as QuestionType, label: 'Tự luận dài & Luận đề', icon: '📄' },
   ];
 
@@ -295,7 +375,9 @@ export function QuestionEditorDrawer({
       ? 'Điền khuyết'
       : questionType === 'MATCHING'
       ? 'Ghép cặp'
-      : 'Tự luận';
+      : questionType === 'SHORT_ESSAY'
+      ? 'Tự luận ngắn'
+      : 'Tự luận dài & Luận đề';
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden">
@@ -391,17 +473,13 @@ export function QuestionEditorDrawer({
             {/* Types Selection Grid */}
             {isTypeDropdownOpen && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 animate-in fade-in duration-150">
-                {questionTypesList.map((t, idx) => {
-                  const isSelected =
-                    questionType === t.id && (idx === 0 || idx > 1 || t.label !== 'Một đáp án');
+                {questionTypesList.map((t) => {
+                  const isSelected = questionType === t.id;
                   return (
                     <button
-                      key={`${t.id}-${idx}`}
+                      key={t.id}
                       type="button"
-                      onClick={() => {
-                        setQuestionType(t.id);
-                        setIsTypeDropdownOpen(false);
-                      }}
+                      onClick={() => handleSelectQuestionType(t.id)}
                       className={`p-2.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 transition-all text-left ${
                         isSelected
                           ? 'border-[#ff7a1a] bg-[#ff7a1a]/10 text-foreground font-semibold shadow-xs'
@@ -443,16 +521,6 @@ export function QuestionEditorDrawer({
                 </button>
                 <button
                   type="button"
-                  title="Chèn mã code"
-                  onClick={() => setShowCodeSnippet(!showCodeSnippet)}
-                  className={`p-1 hover:text-foreground hover:bg-card rounded ${
-                    showCodeSnippet ? 'text-[#ff7a1a]' : ''
-                  }`}
-                >
-                  <Code className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
                   title="Công thức f(x)"
                   onClick={() => setStem((prev) => `${prev} $x^2 + y^2 = z^2$`)}
                   className="px-1 text-[11px] font-serif hover:text-foreground hover:bg-card rounded"
@@ -485,26 +553,6 @@ export function QuestionEditorDrawer({
               placeholder="Nhập nội dung câu hỏi tại đây..."
               className="w-full p-3 rounded-xl border border-border bg-card text-xs sm:text-sm text-foreground focus:outline-hidden focus:ring-1 focus:ring-[#ff7a1a]"
             />
-
-            {/* Code Snippet Box */}
-            {showCodeSnippet && (
-              <div className="rounded-xl border border-border bg-[#18181b] overflow-hidden text-xs font-mono shadow-xs">
-                <div className="flex items-center justify-between px-3 py-2 border-b border-border/60 bg-[#121214] text-[11px] text-zinc-400">
-                  <div className="flex items-center gap-1.5">
-                    <FileCode className="h-3.5 w-3.5 text-[#ff7a1a]" />
-                    <span className="font-semibold text-zinc-300">python_scope_example.py</span>
-                  </div>
-                  <span>Python 3.11</span>
-                </div>
-                <textarea
-                  rows={6}
-                  value={codeSnippet}
-                  onChange={(e) => setCodeSnippet(e.target.value)}
-                  placeholder="# Nhập mã nguồn ví dụ..."
-                  className="w-full p-3 bg-transparent text-emerald-400 font-mono text-xs focus:outline-hidden resize-y leading-relaxed"
-                />
-              </div>
-            )}
           </div>
 
           {/* SECTION 3: KHU VỰC ĐÁP ÁN */}
@@ -516,72 +564,186 @@ export function QuestionEditorDrawer({
               <span className="text-[11px] text-muted-foreground">
                 {questionType === 'MULTIPLE_SELECT'
                   ? 'Lựa chọn nhiều đáp án chính xác'
+                  : questionType === 'TRUE_FALSE'
+                  ? 'Chọn Đúng hoặc Sai'
+                  : questionType === 'FILL_BLANK'
+                  ? 'Nhập đáp án cho từng chỗ trống'
+                  : questionType === 'MATCHING'
+                  ? 'Ghép cặp vế trái và vế phải tương ứng'
+                  : questionType === 'SHORT_ESSAY' || questionType === 'ESSAY'
+                  ? 'Đáp án mẫu / Gợi ý chấm điểm'
                   : 'Lựa chọn 1 đáp án chính xác'}
               </span>
             </div>
 
-            <div className="space-y-2">
-              {options.map((opt, idx) => (
-                <div
-                  key={idx}
-                  className={`flex items-center gap-2.5 p-2.5 rounded-xl border transition-all ${
-                    opt.isCorrect
-                      ? 'border-emerald-500/40 bg-emerald-500/5 dark:bg-emerald-500/10'
-                      : 'border-border bg-card'
-                  }`}
-                >
-                  <GripVertical className="h-4 w-4 text-muted-foreground/60 cursor-grab shrink-0" />
-
-                  {/* Radio / Checkbox Indicator */}
-                  <button
-                    type="button"
-                    onClick={() => handleToggleOptionCorrect(idx)}
-                    className="shrink-0 focus:outline-hidden"
+            {questionType === 'SHORT_ESSAY' || questionType === 'ESSAY' ? (
+              <div className="space-y-2">
+                <textarea
+                  rows={questionType === 'ESSAY' ? 5 : 3}
+                  value={referenceAnswer}
+                  onChange={(e) => setReferenceAnswer(e.target.value)}
+                  placeholder={
+                    questionType === 'SHORT_ESSAY'
+                      ? 'Nhập đáp án mẫu ngắn gọn hoặc các từ khóa chính để chấm điểm...'
+                      : 'Nhập dàn ý, tiêu chí chấm điểm hoặc bài làm mẫu cho tự luận dài...'
+                  }
+                  className="w-full p-3 rounded-xl border border-border bg-card text-xs sm:text-sm text-foreground focus:outline-hidden focus:ring-1 focus:ring-[#ff7a1a]"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Câu hỏi tự luận sẽ được lưu vào hàng đợi chấm điểm hoặc gợi ý chấm bằng tiêu chí mẫu.
+                </p>
+              </div>
+            ) : questionType === 'MATCHING' ? (
+              <div className="space-y-2">
+                {options.map((opt, idx) => (
+                  <div
+                    key={idx}
+                    className="flex items-center gap-2 p-2.5 rounded-xl border border-border bg-card"
                   >
-                    {opt.isCorrect ? (
-                      <CheckCircle2 className="h-5 w-5 text-emerald-500 fill-emerald-500/20" />
-                    ) : (
-                      <div className="h-5 w-5 rounded-full border-2 border-muted-foreground/50 hover:border-foreground transition-colors" />
-                    )}
-                  </button>
-
-                  {/* Option Content Input */}
-                  <Input
-                    type="text"
-                    value={opt.content}
-                    onChange={(e) => handleOptionContentChange(idx, e.target.value)}
-                    className="h-8 text-xs border-0 bg-transparent focus-visible:ring-0 p-0 shadow-none font-medium text-foreground flex-1"
-                  />
-
-                  {/* Badge Đáp án đúng */}
-                  {opt.isCorrect && (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-500 bg-emerald-500/15 px-2 py-0.5 rounded-full border border-emerald-500/20 shrink-0">
-                      <Check className="h-3 w-3" />
-                      <span>Đáp án đúng</span>
+                    <span className="text-xs font-bold text-muted-foreground w-5 text-center shrink-0">
+                      {idx + 1}.
                     </span>
-                  )}
+                    <Input
+                      type="text"
+                      value={opt.content}
+                      onChange={(e) => handleOptionContentChange(idx, e.target.value)}
+                      placeholder={`Vế trái ${idx + 1}...`}
+                      className="h-8 text-xs flex-1"
+                    />
+                    <span className="text-xs text-muted-foreground shrink-0">↔</span>
+                    <Input
+                      type="text"
+                      value={opt.matchContent || ''}
+                      onChange={(e) => handleOptionMatchContentChange(idx, e.target.value)}
+                      placeholder={`Vế phải ${idx + 1}...`}
+                      className="h-8 text-xs flex-1"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveOption(idx)}
+                      className="text-muted-foreground hover:text-destructive p-1 rounded transition-colors shrink-0"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={handleAddOption}
+                  className="w-full py-2.5 rounded-xl border border-dashed border-border hover:border-[#ff7a1a] text-[#ff7a1a] hover:bg-[#ff7a1a]/5 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Thêm cặp ghép</span>
+                </button>
+              </div>
+            ) : questionType === 'FILL_BLANK' ? (
+              <div className="space-y-2">
+                {options.map((opt, idx) => (
+                  <div
+                    key={idx}
+                    className="flex items-center gap-2.5 p-2.5 rounded-xl border border-border bg-card"
+                  >
+                    <span className="text-xs font-semibold text-[#ff7a1a] bg-[#ff7a1a]/10 px-2 py-1 rounded-lg shrink-0">
+                      Chỗ trống {opt.blankNo ?? idx + 1}
+                    </span>
+                    <Input
+                      type="text"
+                      value={opt.content}
+                      onChange={(e) => handleOptionContentChange(idx, e.target.value)}
+                      placeholder="Nhập từ / cụm từ chính xác..."
+                      className="h-8 text-xs flex-1"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveOption(idx)}
+                      className="text-muted-foreground hover:text-destructive p-1 rounded transition-colors shrink-0"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={handleAddOption}
+                  className="w-full py-2.5 rounded-xl border border-dashed border-border hover:border-[#ff7a1a] text-[#ff7a1a] hover:bg-[#ff7a1a]/5 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Thêm chỗ trống</span>
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="space-y-2">
+                  {options.map((opt, idx) => (
+                    <div
+                      key={idx}
+                      className={`flex items-center gap-2.5 p-2.5 rounded-xl border transition-all ${
+                        opt.isCorrect
+                          ? 'border-emerald-500/40 bg-emerald-500/5 dark:bg-emerald-500/10'
+                          : 'border-border bg-card'
+                      }`}
+                    >
+                      {questionType !== 'TRUE_FALSE' && (
+                        <GripVertical className="h-4 w-4 text-muted-foreground/60 cursor-grab shrink-0" />
+                      )}
 
-                  {/* Delete option */}
+                      {/* Radio / Checkbox Indicator */}
+                      <button
+                        type="button"
+                        onClick={() => handleToggleOptionCorrect(idx)}
+                        className="shrink-0 focus:outline-hidden"
+                      >
+                        {opt.isCorrect ? (
+                          <CheckCircle2 className="h-5 w-5 text-emerald-500 fill-emerald-500/20" />
+                        ) : (
+                          <div className="h-5 w-5 rounded-full border-2 border-muted-foreground/50 hover:border-foreground transition-colors" />
+                        )}
+                      </button>
+
+                      {/* Option Content Input */}
+                      <Input
+                        type="text"
+                        value={opt.content}
+                        disabled={questionType === 'TRUE_FALSE'}
+                        onChange={(e) => handleOptionContentChange(idx, e.target.value)}
+                        className="h-8 text-xs border-0 bg-transparent focus-visible:ring-0 p-0 shadow-none font-medium text-foreground flex-1"
+                      />
+
+                      {/* Badge Đáp án đúng */}
+                      {opt.isCorrect && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-500 bg-emerald-500/15 px-2 py-0.5 rounded-full border border-emerald-500/20 shrink-0">
+                          <Check className="h-3 w-3" />
+                          <span>Đáp án đúng</span>
+                        </span>
+                      )}
+
+                      {/* Delete option */}
+                      {questionType !== 'TRUE_FALSE' && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveOption(idx)}
+                          className="text-muted-foreground hover:text-destructive p-1 rounded transition-colors shrink-0"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Add Option Button */}
+                {questionType !== 'TRUE_FALSE' && (
                   <button
                     type="button"
-                    onClick={() => handleRemoveOption(idx)}
-                    className="text-muted-foreground hover:text-destructive p-1 rounded transition-colors shrink-0"
+                    onClick={handleAddOption}
+                    className="w-full py-2.5 rounded-xl border border-dashed border-border hover:border-[#ff7a1a] text-[#ff7a1a] hover:bg-[#ff7a1a]/5 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Thêm phương án đáp án</span>
                   </button>
-                </div>
-              ))}
-            </div>
-
-            {/* Add Option Button */}
-            <button
-              type="button"
-              onClick={handleAddOption}
-              className="w-full py-2.5 rounded-xl border border-dashed border-border hover:border-[#ff7a1a] text-[#ff7a1a] hover:bg-[#ff7a1a]/5 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Thêm phương án đáp án</span>
-            </button>
+                )}
+              </>
+            )}
           </div>
 
           {/* SECTION 4: GIẢI THÍCH CHI TIẾT */}
@@ -650,7 +812,10 @@ export function QuestionEditorDrawer({
             <div className="grid grid-cols-3 gap-1 bg-muted p-1 rounded-xl text-xs">
               <button
                 type="button"
-                onClick={() => setDifficultyFramework('BASIC')}
+                onClick={() => {
+                  setDifficultyFramework('BASIC');
+                  setDifficultyCode((prev) => Math.min(3, Math.max(1, prev)));
+                }}
                 className={`py-1 rounded-lg font-medium transition-colors ${
                   difficultyFramework === 'BASIC'
                     ? 'bg-card text-foreground font-semibold shadow-xs'
@@ -661,7 +826,10 @@ export function QuestionEditorDrawer({
               </button>
               <button
                 type="button"
-                onClick={() => setDifficultyFramework('SCORE_1_5')}
+                onClick={() => {
+                  setDifficultyFramework('SCORE_1_5');
+                  setDifficultyCode((prev) => Math.min(5, Math.max(1, prev)));
+                }}
                 className={`py-1 rounded-lg font-medium transition-colors ${
                   difficultyFramework === 'SCORE_1_5'
                     ? 'bg-card text-foreground font-semibold shadow-xs'
@@ -672,7 +840,10 @@ export function QuestionEditorDrawer({
               </button>
               <button
                 type="button"
-                onClick={() => setDifficultyFramework('BLOOM')}
+                onClick={() => {
+                  setDifficultyFramework('BLOOM');
+                  setDifficultyCode((prev) => Math.min(4, Math.max(1, prev)));
+                }}
                 className={`py-1 rounded-lg font-medium transition-colors ${
                   difficultyFramework === 'BLOOM'
                     ? 'bg-card text-foreground font-semibold shadow-xs'
@@ -684,44 +855,68 @@ export function QuestionEditorDrawer({
             </div>
 
             {/* Level Selector Pills */}
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => setDifficultyLevel('EASY')}
-                className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
-                  difficultyLevel === 'EASY'
-                    ? 'border-emerald-500 bg-emerald-500/10 text-emerald-500 shadow-xs'
-                    : 'border-border bg-card text-muted-foreground hover:bg-muted/40'
-                }`}
-              >
-                <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                <span>Dễ</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setDifficultyLevel('MEDIUM')}
-                className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
-                  difficultyLevel === 'MEDIUM'
-                    ? 'border-[#ff7a1a] bg-[#ff7a1a]/15 text-[#ff7a1a] shadow-xs'
-                    : 'border-border bg-card text-muted-foreground hover:bg-muted/40'
-                }`}
-              >
-                <span className="h-2 w-2 rounded-full bg-[#ff7a1a]" />
-                <span>Trung bình</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setDifficultyLevel('HARD')}
-                className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
-                  difficultyLevel === 'HARD'
-                    ? 'border-rose-500 bg-rose-500/10 text-rose-500 shadow-xs'
-                    : 'border-border bg-card text-muted-foreground hover:bg-muted/40'
-                }`}
-              >
-                <span className="h-2 w-2 rounded-full bg-rose-500" />
-                <span>Khó</span>
-              </button>
-            </div>
+            {difficultyFramework === 'BASIC' ? (
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { code: 1, label: 'Dễ', dot: 'bg-emerald-500', active: 'border-emerald-500 bg-emerald-500/10 text-emerald-500' },
+                  { code: 2, label: 'Trung bình', dot: 'bg-[#ff7a1a]', active: 'border-[#ff7a1a] bg-[#ff7a1a]/15 text-[#ff7a1a]' },
+                  { code: 3, label: 'Khó', dot: 'bg-rose-500', active: 'border-rose-500 bg-rose-500/10 text-rose-500' },
+                ].map((lvl) => (
+                  <button
+                    key={lvl.code}
+                    type="button"
+                    onClick={() => setDifficultyCode(lvl.code)}
+                    className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                      difficultyCode === lvl.code
+                        ? `${lvl.active} shadow-xs`
+                        : 'border-border bg-card text-muted-foreground hover:bg-muted/40'
+                    }`}
+                  >
+                    <span className={`h-2 w-2 rounded-full ${lvl.dot}`} />
+                    <span>{lvl.label}</span>
+                  </button>
+                ))}
+              </div>
+            ) : difficultyFramework === 'SCORE_1_5' ? (
+              <div className="grid grid-cols-5 gap-2">
+                {[1, 2, 3, 4, 5].map((lvl) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onClick={() => setDifficultyCode(lvl)}
+                    className={`py-2 px-2 rounded-xl border text-xs font-semibold flex items-center justify-center transition-all ${
+                      difficultyCode === lvl
+                        ? 'border-[#ff7a1a] bg-[#ff7a1a]/15 text-[#ff7a1a] shadow-xs'
+                        : 'border-border bg-card text-muted-foreground hover:bg-muted/40'
+                    }`}
+                  >
+                    Mức {lvl}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {[
+                  { code: 1, label: 'Nhận biết' },
+                  { code: 2, label: 'Thông hiểu' },
+                  { code: 3, label: 'Vận dụng' },
+                  { code: 4, label: 'Phân tích' },
+                ].map((lvl) => (
+                  <button
+                    key={lvl.code}
+                    type="button"
+                    onClick={() => setDifficultyCode(lvl.code)}
+                    className={`py-2 px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center transition-all ${
+                      difficultyCode === lvl.code
+                        ? 'border-[#ff7a1a] bg-[#ff7a1a]/15 text-[#ff7a1a] shadow-xs'
+                        : 'border-border bg-card text-muted-foreground hover:bg-muted/40'
+                    }`}
+                  >
+                    {lvl.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* SECTION 7: TAG PHÂN LOẠI HỌC THUẬT */}

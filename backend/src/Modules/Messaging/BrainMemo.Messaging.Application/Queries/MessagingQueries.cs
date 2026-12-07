@@ -40,16 +40,19 @@ public sealed class MessagingQueryHandler(
             return Result.Success(new PagedResult<ConversationDto>(Array.Empty<ConversationDto>(), page, pageSize, 0));
         }
 
-        Guid[] courseIds = paged.Items.Select(c => c.CourseId).Distinct().ToArray();
+        Guid[] courseIds = paged.Items.Select(c => c.CourseId).Where(id => id != Guid.Empty).Distinct().ToArray();
         Dictionary<Guid, string> courseNames = new();
-        Result<IReadOnlyList<CourseSummaryDto>> summaries = courseContract.GetCourseSummaries(courseIds, request.UserId);
-        if (summaries.IsSuccess)
+        if (courseIds.Length > 0)
         {
-            foreach (CourseSummaryDto s in summaries.Value)
+            Result<IReadOnlyList<CourseSummaryDto>> summaries = courseContract.GetCourseSummaries(courseIds, request.UserId);
+            if (summaries.IsSuccess)
             {
-                if (!string.IsNullOrWhiteSpace(s.Name))
+                foreach (CourseSummaryDto s in summaries.Value)
                 {
-                    courseNames[s.Id] = s.Name;
+                    if (!string.IsNullOrWhiteSpace(s.Name))
+                    {
+                        courseNames[s.Id] = s.Name;
+                    }
                 }
             }
         }
@@ -76,7 +79,7 @@ public sealed class MessagingQueryHandler(
             dtos.Add(new ConversationDto(
                 conv.Id,
                 conv.CourseId,
-                courseNames.GetValueOrDefault(conv.CourseId, "Khóa học"),
+                conv.CourseId == Guid.Empty ? "Trao đổi trực tiếp" : courseNames.GetValueOrDefault(conv.CourseId, "Khóa học"),
                 profiles.GetValueOrDefault(conv.StudentUserId) ?? new MsgUserRefDto(conv.StudentUserId, "Học viên", null),
                 profiles.GetValueOrDefault(conv.InstructorUserId) ?? new MsgUserRefDto(conv.InstructorUserId, "Giảng viên", null),
                 conv.LastMessageAt,
@@ -103,11 +106,14 @@ public sealed class MessagingQueryHandler(
 
         int unread = await repository.CountUnreadInConversationAsync(conv.Id, request.ViewerUserId, ct).ConfigureAwait(false);
 
-        string courseName = "Khóa học";
-        Result<IReadOnlyList<CourseSummaryDto>> summaries = courseContract.GetCourseSummaries([conv.CourseId], request.ViewerUserId);
-        if (summaries.IsSuccess && summaries.Value.Count > 0 && !string.IsNullOrWhiteSpace(summaries.Value[0].Name))
+        string courseName = conv.CourseId == Guid.Empty ? "Trao đổi trực tiếp" : "Khóa học";
+        if (conv.CourseId != Guid.Empty)
         {
-            courseName = summaries.Value[0].Name!;
+            Result<IReadOnlyList<CourseSummaryDto>> summaries = courseContract.GetCourseSummaries([conv.CourseId], request.ViewerUserId);
+            if (summaries.IsSuccess && summaries.Value.Count > 0 && !string.IsNullOrWhiteSpace(summaries.Value[0].Name))
+            {
+                courseName = summaries.Value[0].Name!;
+            }
         }
 
         Dictionary<Guid, MsgUserRefDto> profiles = new();
@@ -151,7 +157,7 @@ public sealed class MessagingQueryHandler(
         int pageSize = Math.Clamp(request.PageSize <= 0 ? 30 : request.PageSize, 1, 50);
 
         PagedResult<Message> paged = await repository
-            .ListMessagesAsync(request.ConversationId, page, pageSize, ct)
+            .ListMessagesAsync(request.ConversationId, request.ViewerUserId, page, pageSize, ct)
             .ConfigureAwait(false);
 
         List<MessageDto> dtos = paged.Items

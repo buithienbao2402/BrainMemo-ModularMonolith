@@ -48,12 +48,12 @@ public sealed class NotificationModule : IModule
         services.TryAddScoped<IEmailSender, SmtpEmailSender>();
 
         services.AddScoped<IIntegrationEventHandler<EmailVerificationRequested>, EmailVerificationRequestedEventHandler>();
+        services.AddScoped<IIntegrationEventHandler<EmailVerified>, EmailVerifiedEventHandler>();
         services.AddScoped<IIntegrationEventHandler<PasswordResetRequested>, PasswordResetRequestedEventHandler>();
         services.AddScoped<IIntegrationEventHandler<AccountLocked>, AccountLockedEventHandler>();
         services.AddScoped<IIntegrationEventHandler<EnrollmentChanged>, EnrollmentChangedEventHandler>();
         services.AddScoped<IIntegrationEventHandler<CommentCreated>, CommentCreatedEventHandler>();
         services.AddScoped<IIntegrationEventHandler<ChapterPublished>, ChapterPublishedEventHandler>();
         services.AddScoped<IIntegrationEventHandler<BrainMemo.Course.Contracts.Events.CourseApprovalDecided>, CourseApprovalDecidedEventHandler>();
-        services.AddScoped<IIntegrationEventHandler<BrainMemo.Messaging.Contracts.Events.NewMessageReceived>, NewMessageReceivedEventHandler>();
     }
 }

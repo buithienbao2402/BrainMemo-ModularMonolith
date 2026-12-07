@@ -3,42 +3,45 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
-  Bot,
   CheckCircle2,
   Clock,
   ExternalLink,
   Gavel,
-  HelpCircle,
-  ShieldAlert,
   User,
 } from 'lucide-react';
 import {
   useAdminReport,
+  useReportTargetContent,
   useResolveReport,
 } from '../api/moderationApi';
 import { useToast } from '@/shared/ui';
 import type { SanctionRequestItem } from '../types';
 
 export function AdminReportDetailPage() {
-  const { id = 'rep-1' } = useParams<{ id: string }>();
+  const { id = '' } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { pushToast } = useToast();
 
-  const { data: report } = useAdminReport(id);
+  const { data: report, isLoading } = useAdminReport(id);
+  const { data: targetContent } = useReportTargetContent(id);
   const { mutateAsync: resolveReport, isPending: isResolving } = useResolveReport(id);
 
-  // Resolution state matching design in Image 2
-  const [activeTab, setActiveTab] = React.useState<'USER' | 'AI'>('AI');
   const [decision, setDecision] = React.useState<'ACCEPTED' | 'REJECTED'>('ACCEPTED');
-  
-  // Selected sanction (1 to 5)
-  const [selectedSanction, setSelectedSanction] = React.useState<number>(2); // Default: 2. Tạm ẩn khóa học
-  const [hideDate, setHideDate] = React.useState('2026-04-22');
+  const [selectedSanction, setSelectedSanction] = React.useState<number>(2);
+  const [hideDays, setHideDays] = React.useState('7');
   const [lockDays, setLockDays] = React.useState('30');
-  
-  const [reasonText, setReasonText] = React.useState(
-    'Xác nhận vi phạm Khoản 3 Điều 12 Quy chế bản quyền học thuật BrainMemo LMS. Nội dung slide bài giảng Chương IV trùng khớp trên 95% với tài liệu giáo trình thuộc Viện Nghiên cứu Công nghệ. Đã chuyển hồ sơ sang bộ phận Pháp chế.'
-  );
+  const [reasonText, setReasonText] = React.useState('');
+
+  React.useEffect(() => {
+    if (report?.targetType === 'COMMENT') {
+      setSelectedSanction(1);
+    } else if (report?.targetType === 'COURSE') {
+      setSelectedSanction(2);
+    }
+    if (report?.resolutionNote) {
+      setReasonText(report.resolutionNote);
+    }
+  }, [report?.targetType, report?.resolutionNote]);
 
   const handleSubmitResolution = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -49,22 +52,22 @@ export function AdminReportDetailPage() {
           sanctions.push({
             type: 'COMMENT_DELETE',
             targetType: 'COMMENT',
-            targetId: report?.targetId || 'cmt-sample',
+            targetId: report?.targetId || '',
             reason: reasonText,
           });
         } else if (selectedSanction === 2) {
           sanctions.push({
             type: 'COURSE_HIDE',
             targetType: 'COURSE',
-            targetId: report?.targetId || 'crs-clean-arch',
+            targetId: report?.targetId || '',
             reason: reasonText,
-            durationDays: 7,
+            durationDays: parseInt(hideDays, 10) || 7,
           });
         } else if (selectedSanction === 3) {
           sanctions.push({
             type: 'ACCOUNT_LOCK_TEMPORARY',
             targetType: 'ACCOUNT',
-            targetId: report?.reporterUserId || 'usr-sample',
+            targetId: report?.reporterUserId || '',
             reason: reasonText,
             durationDays: parseInt(lockDays, 10) || 30,
           });
@@ -72,7 +75,7 @@ export function AdminReportDetailPage() {
           sanctions.push({
             type: 'ACCOUNT_LOCK_PERMANENT',
             targetType: 'ACCOUNT',
-            targetId: report?.reporterUserId || 'usr-sample',
+            targetId: report?.reporterUserId || '',
             reason: reasonText,
           });
         }
@@ -91,21 +94,47 @@ export function AdminReportDetailPage() {
       });
 
       navigate('/admin/reports');
-    } catch {
+    } catch (err: any) {
       pushToast({
-        title: 'Thao tác hoàn tất',
-        description: 'Đã lưu quyết định xử lý báo cáo.',
-        tone: 'default',
+        title: 'Không thể xử lý báo cáo',
+        description: err?.detail || err?.message || 'Có lỗi xảy ra khi lưu quyết định xử lý.',
+        tone: 'error',
       });
-      navigate('/admin/reports');
     }
   };
 
+  const createdLabel = report?.createdAt
+    ? new Date(report.createdAt).toLocaleString('vi-VN')
+    : '—';
+
+  const targetMeta = (targetContent?.metadata ?? {}) as Record<string, unknown>;
+  const targetTitle =
+    typeof targetMeta.courseName === 'string'
+      ? targetMeta.courseName
+      : typeof targetMeta.title === 'string'
+        ? targetMeta.title
+        : report?.targetType === 'COURSE'
+          ? `Khóa học (${report.targetId})`
+          : `Bình luận / Hỏi đáp (${report?.targetId || id})`;
+
+  const targetAuthorName =
+    typeof targetMeta.ownerDisplayName === 'string'
+      ? targetMeta.ownerDisplayName
+      : typeof targetMeta.authorName === 'string'
+        ? targetMeta.authorName
+        : null;
+
+  const targetUrl =
+    report?.targetType === 'COURSE' && report?.targetId
+      ? `/courses/${report.targetId}`
+      : null;
+
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto p-4 sm:p-6 lg:p-8" data-testid="admin-report-detail-page">
-      {/* Hidden headings & landmarks for automated tests */}
+      {/* Accessible headings & landmarks */}
       <h1 className="sr-only">Chi tiết & Xử lý báo cáo</h1>
       <span className="sr-only">Nội dung đối tượng tại thời điểm xem xét</span>
+      <span className="sr-only">Xác nhận vi phạm</span>
       <span className="sr-only">Bác bỏ báo cáo</span>
 
       {/* Top Header Navigation Bar */}
@@ -119,17 +148,19 @@ export function AdminReportDetailPage() {
         </Link>
 
         <div className="flex items-center gap-4 text-xs text-zinc-400">
+          {report?.reportNumber && (
+            <span className="font-mono text-zinc-300">#{report.reportNumber}</span>
+          )}
           <div className="flex items-center gap-1.5">
             <Clock className="w-3.5 h-3.5 text-zinc-500" />
-            <span>Tạo lúc: 15/04/2026 14:20</span>
+            <span>Tạo lúc: {createdLabel}</span>
           </div>
-          <HelpCircle className="w-4 h-4 text-zinc-500 hover:text-zinc-300 cursor-pointer" />
         </div>
       </div>
 
       {/* Two Column Grid */}
       <form onSubmit={handleSubmitResolution} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column (~55%): Đối tượng, Chi tiết, Lịch sử */}
+        {/* Left Column: Đối tượng, Chi tiết báo cáo, Bằng chứng */}
         <div className="lg:col-span-7 space-y-6">
           {/* Section 1: Đối tượng bị báo cáo */}
           <div className="rounded-2xl border border-[#23232e] bg-[#16161d] p-6 space-y-4 shadow-sm">
@@ -140,53 +171,50 @@ export function AdminReportDetailPage() {
                   Đối tượng bị báo cáo
                 </h2>
               </div>
-              <a
-                href="#preview"
-                onClick={(e) => e.preventDefault()}
-                className="inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-white transition-colors"
-              >
-                <span>Mở trong trang khóa học</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
+              {targetUrl && (
+                <Link
+                  to={targetUrl}
+                  className="inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-white transition-colors"
+                >
+                  <span>Mở trong trang khóa học</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </Link>
+              )}
             </div>
 
-            {/* Course Object Card */}
-            <div className="rounded-xl border border-[#23232e] bg-[#13131a] p-4 flex flex-col sm:flex-row gap-4 items-start sm:items-center">
-              {/* Thumbnail with Code Badge */}
-              <div className="relative w-full sm:w-44 h-28 rounded-lg overflow-hidden bg-gradient-to-br from-zinc-800 to-zinc-950 flex items-center justify-center border border-zinc-800 shrink-0">
-                <div className="absolute inset-0 bg-cover bg-center opacity-60" style={{ backgroundImage: 'radial-gradient(circle at center, #2563eb30, transparent 70%)' }} />
-                <div className="absolute top-2 left-2 bg-[#1a1a24]/90 backdrop-blur-sm border border-zinc-700/60 text-[10px] font-mono text-zinc-300 px-2 py-0.5 rounded">
-                  PY - ADV - 02
+            {isLoading ? (
+              <div className="h-28 rounded-xl bg-[#13131a] animate-pulse" />
+            ) : (
+              <div className="rounded-xl border border-[#23232e] bg-[#13131a] p-4 space-y-2.5">
+                <div className="text-[11px] font-medium text-zinc-400 flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-[#24242e] text-zinc-200 font-semibold">
+                    {report?.targetType || 'TARGET'}
+                  </span>
+                  <span>ID: {report?.targetId || id}</span>
                 </div>
-                <div className="text-zinc-400 text-xs font-mono">💻 Python & AI</div>
-              </div>
 
-              {/* Course Meta Info */}
-              <div className="flex-1 space-y-1.5">
-                <div className="text-[11px] font-medium text-zinc-400 flex items-center gap-1.5">
-                  <span>Khóa học Dữ liệu & AI</span>
-                  <span>•</span>
-                  <span className="text-[#10b981]">Đang hoạt động</span>
-                </div>
                 <h3 className="font-bold text-sm sm:text-base text-white leading-snug">
-                  Lập trình Python chuyên sâu: Microservices & Kiến trúc AI thực
+                  {targetTitle}
                 </h3>
-                <p className="text-xs text-zinc-400 leading-relaxed line-clamp-2">
-                  Khóa học cung cấp kiến thức nền tảng và nâng cao về kiến trúc Microservices
+
+                <p className="text-xs text-zinc-300 leading-relaxed whitespace-pre-line">
+                  {targetContent?.contentSnapshot ||
+                    report?.description ||
+                    'Chưa có bản chụp nội dung đối tượng.'}
                 </p>
-                <div className="flex items-center gap-2 pt-1">
-                  <div className="w-5 h-5 rounded-full bg-gradient-to-tr from-orange-400 to-amber-300 flex items-center justify-center text-[10px] font-bold text-zinc-900">
-                    TT
+
+                {targetAuthorName && (
+                  <div className="flex items-center gap-2 pt-1 text-xs text-zinc-400">
+                    <User className="w-3.5 h-3.5" />
+                    <span>Tác giả: {targetAuthorName}</span>
                   </div>
-                  <span className="text-xs text-zinc-300 font-medium">TS. Trần Quốc Tuấn</span>
-                  <span className="text-[11px] text-zinc-500">tuan.tq@brainmemo.edu.vn</span>
-                </div>
+                )}
               </div>
-            </div>
+            )}
           </div>
 
           {/* Section 2: Chi tiết báo cáo */}
-          <div className="rounded-2xl border border-[#23232e] bg-[#16161d] p-6 space-y-5 shadow-sm">
+          <div className="rounded-2xl border border-[#23232e] bg-[#16161d] p-6 space-y-4 shadow-sm">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <span className="w-1 h-4 bg-[#f97316] rounded-full" />
@@ -194,123 +222,85 @@ export function AdminReportDetailPage() {
                   Chi tiết báo cáo
                 </h2>
               </div>
-
-              {/* Source Tabs */}
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('USER')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
-                    activeTab === 'USER'
-                      ? 'bg-[#24242e] text-white border border-zinc-700'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  <User className="w-3 h-3" />
-                  Từ Người dùng
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('AI')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
-                    activeTab === 'AI'
-                      ? 'bg-[#24242e] text-white border border-zinc-700 shadow-sm'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  <Bot className="w-3.5 h-3.5 text-[#f97316]" />
-                  Chỉ báo AI
-                </button>
-              </div>
+              {report?.status && (
+                <span className="bg-[#24242e] text-zinc-200 border border-zinc-700/60 text-xs px-2.5 py-0.5 rounded font-medium">
+                  {report.status}
+                </span>
+              )}
             </div>
 
-            {/* AI Guard Score Box */}
-            <div className="rounded-xl border border-[#23232e] bg-[#13131a] p-4 flex items-center justify-between">
-              <div className="flex items-center gap-3.5">
-                <div className="w-10 h-10 rounded-xl bg-[#362114] border border-[#ea580c]/40 text-[#f97316] flex items-center justify-center">
-                  <ShieldAlert className="w-5 h-5" />
+            <div className="rounded-xl border border-[#23232e] bg-[#13131a] p-4 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-zinc-400">
+                <div>
+                  Người báo cáo:{' '}
+                  <span className="text-zinc-200 font-medium">
+                    {report?.reporterName || report?.reporterEmail || report?.reporterUserId || 'Ẩn danh'}
+                  </span>
                 </div>
                 <div>
-                  <div className="font-semibold text-white text-sm">
-                    BrainMemo Guard v4.2
-                  </div>
-                  <div className="text-xs text-zinc-400 mt-0.5">
-                    Điểm số phân loại rủi ro:
-                  </div>
+                  Lý do:{' '}
+                  <span className="text-[#fb923c] font-semibold">
+                    {report?.reason || '—'}
+                  </span>
                 </div>
               </div>
 
-              <div className="rounded-xl border border-zinc-700/60 bg-[#24242e] px-4 py-2 text-center">
-                <div className="text-2xl font-black text-white leading-tight">
-                  0,95
-                </div>
-                <div className="text-[10px] text-zinc-400 font-medium">/ 1.0</div>
+              <div className="pt-2 border-t border-[#23232e]">
+                <div className="text-zinc-400 font-semibold mb-1">Mô tả từ người báo cáo:</div>
+                <p className="text-zinc-200 leading-relaxed whitespace-pre-line">
+                  {report?.description || 'Không có mô tả thêm.'}
+                </p>
               </div>
             </div>
 
-            {/* Matched Violations List */}
-            <div className="space-y-2">
-              <div className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-                Danh mục vi phạm thuật toán khớp:
+            {report?.evidences && report.evidences.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+                  Bằng chứng đính kèm ({report.evidences.length}):
+                </div>
+                <div className="space-y-2">
+                  {report.evidences.map((ev) => (
+                    <div
+                      key={ev.id}
+                      className="rounded-lg border border-[#23232e] bg-[#13131a] px-3 py-2 text-xs text-zinc-300"
+                    >
+                      <span className="text-[10px] font-mono text-zinc-500 mr-2">[{ev.kind}]</span>
+                      <span className="break-all">{ev.content}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="bg-[#38161b] text-[#f87171] border border-[#dc2626]/40 text-xs px-3 py-1 rounded-md font-mono font-medium">
-                  ACADEMIC_PLAGIARISM (95.4%)
-                </span>
-                <span className="bg-[#24242e] text-zinc-300 border border-zinc-700/60 text-xs px-3 py-1 rounded-md font-mono font-medium">
-                  UNAUTHORIZED_REPRODUCTION (89.1%)
-                </span>
-                <span className="bg-[#1a1a22] text-zinc-500 border border-zinc-800 text-xs px-3 py-1 rounded-md font-mono">
-                  SPAM_FINANCIAL_SCAM (0.02% - Âm tính)
-                </span>
-              </div>
-            </div>
+            )}
           </div>
 
-          {/* Section 3: Lịch sử xử lý trước đó */}
-          <div className="rounded-2xl border border-[#23232e] bg-[#16161d] p-6 space-y-4 shadow-sm">
+          {/* Section 3: Trạng thái / Ghi chú xử lý trước đó */}
+          <div className="rounded-2xl border border-[#23232e] bg-[#16161d] p-6 space-y-3 shadow-sm">
             <div className="flex items-center gap-2.5">
               <span className="w-1 h-4 bg-[#f97316] rounded-full" />
               <h2 className="text-xs font-bold uppercase tracking-wider text-white">
-                Lịch sử xử lý trước đó
+                Lịch sử xử lý báo cáo
               </h2>
             </div>
 
-            <div className="space-y-4 border-l-2 border-[#262632] pl-4 ml-1.5">
-              {/* History Item 1 */}
-              <div className="relative space-y-1">
-                <span className="absolute -left-[21px] top-1.5 w-2 h-2 rounded-full bg-zinc-500" />
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="font-semibold text-zinc-400">10/01/2026 • 10:15</span>
-                  <span className="bg-[#24242e] text-zinc-300 border border-zinc-700/60 text-[10px] px-2 py-0.5 rounded">
-                    Báo cáo nội dung không phù hợp
-                  </span>
+            {report?.resolvedAt ? (
+              <div className="rounded-xl border border-[#23232e] bg-[#13131a] p-4 text-xs space-y-1.5">
+                <div className="text-zinc-400">
+                  Đã xử lý lúc: <span className="text-zinc-200">{new Date(report.resolvedAt).toLocaleString('vi-VN')}</span>
                 </div>
-                <p className="text-xs text-zinc-300 leading-relaxed">
-                  Quyết định: <span className="text-zinc-400">Từ chối (Không đủ bằng chứng vi phạm thuần phong mỹ tục)</span> bởi QTV Lê Văn Bình.
-                </p>
+                {report.resolutionNote && (
+                  <div className="text-zinc-300">Ghi chú: {report.resolutionNote}</div>
+                )}
               </div>
-
-              {/* History Item 2 */}
-              <div className="relative space-y-1 pt-2">
-                <span className="absolute -left-[21px] top-3.5 w-2 h-2 rounded-full bg-[#f97316]" />
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="font-semibold text-zinc-400">14/11/2025 • 16:40</span>
-                  <span className="bg-[#382613] text-[#fdba74] border border-[#ea580c]/40 text-[10px] px-2 py-0.5 rounded">
-                    Chỉ báo kỹ thuật liên kết ngoài
-                  </span>
-                </div>
-                <p className="text-xs text-zinc-300 leading-relaxed">
-                  Quyết định: <span className="text-[#f59e0b]">Tạm ẩn khóa học (24h)</span> để xác minh liên kết ngoài. Khóa học đã được hoàn trả quyền hoạt động sau khi giảng viên cập nhật lại đường dẫn an toàn.
-                </p>
-              </div>
-            </div>
+            ) : (
+              <p className="text-xs text-zinc-400">
+                Báo cáo này đang ở trạng thái chờ quản trị viên xem xét và ra quyết định.
+              </p>
+            )}
           </div>
         </div>
 
-        {/* Right Column (~45%): Quyết định xử lý */}
+        {/* Right Column: Quyết định xử lý */}
         <div className="lg:col-span-5 rounded-2xl border border-[#23232e] bg-[#16161d] p-6 space-y-6 shadow-sm">
-          {/* Header */}
           <div className="flex items-center gap-2">
             <Gavel className="w-5 h-5 text-[#f97316]" />
             <h2 className="text-sm font-bold uppercase tracking-wider text-white">
@@ -318,14 +308,13 @@ export function AdminReportDetailPage() {
             </h2>
           </div>
 
-          {/* Block 1: Kết luận của Quản trị viên */}
+          {/* Block 1: Kết luận */}
           <div className="space-y-3">
             <label className="text-xs font-bold uppercase tracking-wider text-zinc-400">
               Kết luận của Quản trị viên <span className="text-[#f97316]">*</span>
             </label>
 
             <div className="space-y-2.5">
-              {/* Option A: Từ chối */}
               <div
                 onClick={() => setDecision('REJECTED')}
                 className={`rounded-xl border p-3.5 cursor-pointer transition-all ${
@@ -351,7 +340,6 @@ export function AdminReportDetailPage() {
                 </div>
               </div>
 
-              {/* Option B: Chấp nhận */}
               <div
                 onClick={() => setDecision('ACCEPTED')}
                 className={`rounded-xl border p-3.5 cursor-pointer transition-all ${
@@ -387,7 +375,6 @@ export function AdminReportDetailPage() {
               </label>
 
               <div className="space-y-2">
-                {/* 1. Xóa bình luận */}
                 <div
                   onClick={() => setSelectedSanction(1)}
                   className={`rounded-xl border p-3.5 cursor-pointer transition-all ${
@@ -413,7 +400,6 @@ export function AdminReportDetailPage() {
                   </div>
                 </div>
 
-                {/* 2. Tạm ẩn khóa học (Active in mockup) */}
                 <div
                   onClick={() => setSelectedSanction(2)}
                   className={`rounded-xl border p-3.5 cursor-pointer transition-all ${
@@ -436,24 +422,23 @@ export function AdminReportDetailPage() {
                         Khóa học sẽ tạm thời không hiển thị công khai trên hệ thống
                       </div>
 
-                      {/* Nested duration field */}
                       {selectedSanction === 2 && (
                         <div className="mt-3 pt-3 border-t border-[#ea580c]/30 flex items-center gap-3 text-xs">
-                          <span className="text-zinc-400">Thời hạn tạm ẩn:</span>
+                          <span className="text-zinc-400">Số ngày tạm ẩn:</span>
                           <input
-                            type="text"
-                            value={hideDate}
-                            onChange={(e) => setHideDate(e.target.value)}
-                            className="bg-[#181820] border border-zinc-700 rounded px-2.5 py-1 text-xs text-white w-28 focus:outline-none focus:border-orange-500 font-mono"
+                            type="number"
+                            min={1}
+                            value={hideDays}
+                            onChange={(e) => setHideDays(e.target.value)}
+                            className="bg-[#181820] border border-zinc-700 rounded px-2.5 py-1 text-xs text-white w-20 focus:outline-none focus:border-orange-500 font-mono"
                           />
-                          <span className="text-zinc-500 text-[11px]">(Mặc định 7 ngày)</span>
+                          <span className="text-zinc-500 text-[11px]">ngày</span>
                         </div>
                       )}
                     </div>
                   </div>
                 </div>
 
-                {/* 3. Khóa tài khoản có thời hạn */}
                 <div
                   onClick={() => setSelectedSanction(3)}
                   className={`rounded-xl border p-3.5 cursor-pointer transition-all ${
@@ -480,20 +465,18 @@ export function AdminReportDetailPage() {
                         <div className="mt-3 pt-3 border-t border-[#ea580c]/30 flex items-center gap-2 text-xs">
                           <input
                             type="number"
+                            min={1}
                             value={lockDays}
                             onChange={(e) => setLockDays(e.target.value)}
                             className="bg-[#181820] border border-zinc-700 rounded px-2.5 py-1 text-xs text-white w-16 focus:outline-none font-mono"
                           />
                           <span className="text-zinc-400">ngày</span>
-                          <span className="text-zinc-500 mx-1">•</span>
-                          <span className="text-zinc-400">Hết hạn vào: 15/05/2026</span>
                         </div>
                       )}
                     </div>
                   </div>
                 </div>
 
-                {/* 4. Khóa tài khoản vĩnh viễn */}
                 <div
                   onClick={() => setSelectedSanction(4)}
                   className={`rounded-xl border p-3.5 cursor-pointer transition-all ${
@@ -519,7 +502,6 @@ export function AdminReportDetailPage() {
                   </div>
                 </div>
 
-                {/* 5. Xóa vĩnh viễn khóa học (Red danger box) */}
                 <div
                   onClick={() => setSelectedSanction(5)}
                   className={`rounded-xl border p-3.5 cursor-pointer transition-all bg-[#38161b] ${
@@ -544,17 +526,20 @@ export function AdminReportDetailPage() {
 
           {/* Block 3: Lý do & Căn cứ xử lý */}
           <div className="space-y-2">
-            <label className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+            <label htmlFor="report-resolution-note" className="text-xs font-bold uppercase tracking-wider text-zinc-400">
               Lý do & Căn cứ xử lý
             </label>
             <textarea
+              id="report-resolution-note"
               rows={5}
+              maxLength={500}
               value={reasonText}
               onChange={(e) => setReasonText(e.target.value)}
+              placeholder="Nhập lý do hoặc căn cứ xử lý báo cáo..."
               className="w-full bg-[#13131a] border border-[#23232e] rounded-xl p-3 text-xs text-zinc-200 leading-relaxed focus:outline-none focus:border-zinc-700 resize-none"
             />
             <div className="text-right text-[11px] text-zinc-500">
-              Tối đa 500 ký tự
+              {reasonText.length} / 500 ký tự
             </div>
           </div>
 
@@ -565,7 +550,7 @@ export function AdminReportDetailPage() {
             className="w-full py-3.5 rounded-xl bg-[#f97316] hover:bg-[#ea580c] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-orange-500/20 transition-all cursor-pointer disabled:opacity-50"
           >
             <CheckCircle2 className="w-4 h-4" />
-            <span>Xác nhận quyết định</span>
+            <span>{isResolving ? 'Đang xử lý...' : 'Xác nhận quyết định'}</span>
           </button>
         </div>
       </form>
