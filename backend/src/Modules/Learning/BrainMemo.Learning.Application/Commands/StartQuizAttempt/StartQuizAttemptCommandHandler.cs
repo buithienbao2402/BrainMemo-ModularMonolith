@@ -244,11 +244,23 @@ public sealed class StartQuizAttemptCommandHandler : ICommandHandler<StartQuizAt
                         selectedIds = selProp.EnumerateArray().Select(e => e.GetGuid()).ToList();
                     }
                     string? textAns = root.TryGetProperty("TextAnswer", out var txtProp) ? txtProp.GetString() : null;
-                    
+                    Dictionary<Guid, string>? matches = null;
+                    if (root.TryGetProperty("Matches", out var matchesProp) && matchesProp.ValueKind == JsonValueKind.Object)
+                    {
+                        matches = new Dictionary<Guid, string>();
+                        foreach (var prop in matchesProp.EnumerateObject())
+                        {
+                            if (Guid.TryParse(prop.Name, out Guid optKey))
+                            {
+                                matches[optKey] = prop.Value.GetString() ?? string.Empty;
+                            }
+                        }
+                    }
+
                     studentAnswerDto = new QuizStudentAnswerDto(
                         selectedIds,
                         textAns,
-                        null,
+                        matches,
                         maskAnswers ? null : ans.IsCorrect,
                         maskAnswers ? null : ans.PointsEarned,
                         ans.AnsweredAt);

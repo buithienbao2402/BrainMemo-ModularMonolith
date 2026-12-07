@@ -1,26 +1,30 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
+  ArrowLeft,
   Clock,
   Flag,
-  Cloud,
-  CheckCircle,
-  AlertTriangle,
-  ChevronLeft,
-  ChevronRight,
-  Send,
-  Loader2,
+  CheckCircle2,
   AlertCircle,
+  Loader2,
+  WifiOff,
+  RefreshCw,
+  Hourglass,
+  ArrowRight,
+  Bold,
+  Italic,
+  Code,
+  List,
+  Play,
+  FileText,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import {
   Button,
   Input,
   Dialog,
   DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
 } from '@/shared/ui';
 import {
   useQuizAttemptQuery,
@@ -29,8 +33,30 @@ import {
   type QuizQuestionDto,
 } from '../api/quizApi';
 
-type AutosaveState = 'idle' | 'saving' | 'saved' | 'error';
-type SubmitModalType = 'none' | 'normal' | 'incomplete' | 'timeup';
+interface LocalAnswerEntry {
+  selectedOptionIds?: string[];
+  textAnswer?: string;
+  matches?: Record<string, string>;
+}
+
+type SubmitModalState = 'none' | 'confirm' | 'timeup';
+
+function normalizeQuestionType(raw?: string): string {
+  return (raw || '').replace(/_/g, '').toUpperCase();
+}
+
+function getTypeBadgeLabel(q: QuizQuestionDto): string | null {
+  const norm = normalizeQuestionType(q.questionType);
+  if (norm === 'MULTIPLECHOICE' && q.allowMultiple) {
+    return 'Chọn nhiều đáp án đúng';
+  }
+  if (norm === 'TRUEFALSE') return 'Đúng / Sai';
+  if (norm === 'FILLBLANK') return 'Điền từ vào chỗ trống';
+  if (norm === 'MATCHING') return 'Ghép cặp tương ứng';
+  if (norm === 'SHORTESSAY') return 'Tự luận ngắn';
+  if (norm === 'ESSAY') return 'Tự luận dài';
+  return null;
+}
 
 export function QuizPlayerPage() {
   const { courseId, attemptId } = useParams<{ courseId?: string; attemptId: string }>();
@@ -42,32 +68,42 @@ export function QuizPlayerPage() {
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [flaggedQuestionIds, setFlaggedQuestionIds] = useState<Set<string>>(new Set());
-  const [autosaveState, setAutosaveState] = useState<AutosaveState>('idle');
-  const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
-  const [submitModal, setSubmitModal] = useState<SubmitModalType>('none');
+  const [isTimerHidden, setIsTimerHidden] = useState(false);
+  const [submitModal, setSubmitModal] = useState<SubmitModalState>('none');
+  const [timeupCompleted, setTimeupCompleted] = useState(false);
+  const [submittedAttemptResultId, setSubmittedAttemptResultId] = useState<string | null>(null);
 
-  // Local answers cache: key = questionId, value = answer data
-  const [answers, setAnswers] = useState<
-    Record<
-      string,
-      {
-        selectedOptionIds?: string[];
-        textAnswer?: string;
-        matches?: Record<string, string>;
-      }
-    >
-  >({});
+  // Offline / Network Disconnect Modal (Modal 3)
+  const [networkDisconnected, setNetworkDisconnected] = useState(false);
+  const [retryAttemptCount, setRetryAttemptCount] = useState(1);
+  const [isRetryingSync, setIsRetryingSync] = useState(false);
 
-  // Countdown timer state
+  const [answers, setAnswers] = useState<Record<string, LocalAnswerEntry>>({});
+  const pendingSaveTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const unsyncedQuestionIdsRef = useRef<Set<string>>(new Set());
+
   const [timeLeftSeconds, setTimeLeftSeconds] = useState<number | null>(null);
   const timerSubmittedRef = useRef(false);
 
-  // Initialize answers from server attempt data
+  const storageKey = attemptId ? `bm_quiz_offline_${attemptId}` : '';
+
+  const persistOfflineCache = useCallback(
+    (nextAnswers: Record<string, LocalAnswerEntry>) => {
+      if (!storageKey) return;
+      try {
+        window.localStorage.setItem(storageKey, JSON.stringify(nextAnswers));
+      } catch {
+        // ignore storage quota errors
+      }
+    },
+    [storageKey]
+  );
+
+  // Initialize answers from server + local cache recovery
   useEffect(() => {
     if (!attempt || !attempt.questions) return;
 
-    // If attempt is already SUBMITTED or GRADED, redirect to result page
-    if (attempt.status !== 'IN_PROGRESS') {
+    if (attempt.status !== 'IN_PROGRESS' && submitModal !== 'timeup') {
       const target = courseId
         ? `/courses/${courseId}/quiz-attempts/${attempt.id}/result`
         : `/quiz-attempts/${attempt.id}/result`;
@@ -75,14 +111,32 @@ export function QuizPlayerPage() {
       return;
     }
 
-    const initialAnswers: Record<string, any> = {};
+    let cached: Record<string, LocalAnswerEntry> = {};
+    if (storageKey) {
+      try {
+        const raw = window.localStorage.getItem(storageKey);
+        if (raw) cached = JSON.parse(raw);
+      } catch {
+        cached = {};
+      }
+    }
+
+    const initialAnswers: Record<string, LocalAnswerEntry> = {};
     for (const q of attempt.questions) {
-      if (q.studentAnswer) {
+      const serverAns = q.studentAnswer;
+      const hasServerAns =
+        (serverAns?.selectedOptionIds?.length ?? 0) > 0 ||
+        Boolean(serverAns?.textAnswer?.trim()) ||
+        Object.keys(serverAns?.matches ?? {}).length > 0;
+
+      if (hasServerAns && serverAns) {
         initialAnswers[q.id] = {
-          selectedOptionIds: q.studentAnswer.selectedOptionIds ?? [],
-          textAnswer: q.studentAnswer.textAnswer ?? '',
-          matches: q.studentAnswer.matches ?? {},
+          selectedOptionIds: serverAns.selectedOptionIds ?? [],
+          textAnswer: serverAns.textAnswer ?? '',
+          matches: serverAns.matches ?? {},
         };
+      } else if (cached[q.id]) {
+        initialAnswers[q.id] = cached[q.id]!;
       } else {
         initialAnswers[q.id] = {
           selectedOptionIds: [],
@@ -92,17 +146,33 @@ export function QuizPlayerPage() {
       }
     }
     setAnswers(initialAnswers);
-  }, [attempt, courseId, navigate]);
+  }, [attempt, courseId, navigate, storageKey, submitModal]);
 
-  // Setup countdown timer
+  const handleAutoSubmit = useCallback(async () => {
+    try {
+      const result = await submitAttempt();
+      if (storageKey) {
+        try {
+          window.localStorage.removeItem(storageKey);
+        } catch {
+          // ignore
+        }
+      }
+      setSubmittedAttemptResultId(result.attemptId);
+      setTimeupCompleted(true);
+    } catch {
+      // Allow manual retry if network failed during timeup
+      setNetworkDisconnected(true);
+    }
+  }, [submitAttempt, storageKey]);
+
+  // Countdown timer
   useEffect(() => {
     if (!attempt?.deadlineAt) return;
 
     const calculateTimeLeft = () => {
       const deadline = new Date(attempt.deadlineAt).getTime();
-      const now = Date.now();
-      const diff = Math.max(0, Math.floor((deadline - now) / 1000));
-      return diff;
+      return Math.max(0, Math.floor((deadline - Date.now()) / 1000));
     };
 
     setTimeLeftSeconds(calculateTimeLeft());
@@ -114,152 +184,204 @@ export function QuizPlayerPage() {
       if (remaining <= 0 && !timerSubmittedRef.current) {
         timerSubmittedRef.current = true;
         clearInterval(interval);
+        setTimeupCompleted(false);
         setSubmitModal('timeup');
-        handleAutoSubmit();
+        void handleAutoSubmit();
       }
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [attempt?.deadlineAt]);
+  }, [attempt?.deadlineAt, handleAutoSubmit]);
 
-  const questions = attempt?.questions ?? [];
-  const currentQuestion: QuizQuestionDto | undefined = questions[currentIndex];
+  const triggerSave = useCallback(
+    async (questionId: string, payload: LocalAnswerEntry) => {
+      try {
+        await saveAnswer({
+          questionId,
+          selectedOptionIds: payload.selectedOptionIds,
+          textAnswer: payload.textAnswer,
+          matches: payload.matches,
+        });
+        unsyncedQuestionIdsRef.current.delete(questionId);
+        if (unsyncedQuestionIdsRef.current.size === 0 && navigator.onLine !== false) {
+          setNetworkDisconnected(false);
+        }
+      } catch (err: any) {
+        // 409 Attempt.NotActive is not a network disconnect
+        if (err?.status === 409) return;
+        unsyncedQuestionIdsRef.current.add(questionId);
+        setNetworkDisconnected(true);
+      }
+    },
+    [saveAnswer]
+  );
 
-  // Debounced autosave ref
-  const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushPendingAnswers = useCallback(async () => {
+    setIsRetryingSync(true);
+    setRetryAttemptCount((prev) => (prev >= 5 ? 1 : prev + 1));
+    const qIds = Array.from(unsyncedQuestionIdsRef.current);
+    let allSucceeded = true;
 
-  const triggerSave = async (questionId: string, payload: {
-    selectedOptionIds?: string[];
-    textAnswer?: string;
-    matches?: Record<string, string>;
-  }) => {
-    try {
-      setAutosaveState('saving');
-      await saveAnswer({
-        questionId,
-        selectedOptionIds: payload.selectedOptionIds,
-        textAnswer: payload.textAnswer,
-        matches: payload.matches,
-      });
-      setAutosaveState('saved');
-      setLastSavedTime(new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-    } catch {
-      setAutosaveState('error');
+    for (const qId of qIds) {
+      const payload = answers[qId];
+      if (!payload) continue;
+      try {
+        await saveAnswer({
+          questionId: qId,
+          selectedOptionIds: payload.selectedOptionIds,
+          textAnswer: payload.textAnswer,
+          matches: payload.matches,
+        });
+        unsyncedQuestionIdsRef.current.delete(qId);
+      } catch {
+        allSucceeded = false;
+      }
     }
-  };
 
-  const updateCurrentAnswer = (updater: (prev: any) => any) => {
-    if (!currentQuestion) return;
-    const qId = currentQuestion.id;
+    if (allSucceeded && navigator.onLine !== false) {
+      setNetworkDisconnected(false);
+    }
+    setIsRetryingSync(false);
+  }, [answers, saveAnswer]);
 
+  // Listen to browser online/offline events for Modal 3
+  useEffect(() => {
+    const handleOffline = () => {
+      setNetworkDisconnected(true);
+    };
+    const handleOnline = () => {
+      void flushPendingAnswers();
+    };
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [flushPendingAnswers]);
+
+  const updateQuestionAnswer = (
+    questionId: string,
+    updater: (prev: LocalAnswerEntry) => LocalAnswerEntry,
+    immediate = false
+  ) => {
     setAnswers((prev) => {
-      const current = prev[qId] ?? { selectedOptionIds: [], textAnswer: '', matches: {} };
+      const current = prev[questionId] ?? {
+        selectedOptionIds: [],
+        textAnswer: '',
+        matches: {},
+      };
       const updated = updater(current);
+      const nextAll = { ...prev, [questionId]: updated };
+      persistOfflineCache(nextAll);
+      unsyncedQuestionIdsRef.current.add(questionId);
 
-      if (saveTimeoutRef.current) {
-        clearTimeout(saveTimeoutRef.current);
+      const existingTimer = pendingSaveTimersRef.current.get(questionId);
+      if (existingTimer) clearTimeout(existingTimer);
+
+      if (immediate) {
+        void triggerSave(questionId, updated);
+      } else {
+        const timer = setTimeout(() => {
+          void triggerSave(questionId, updated);
+        }, 800);
+        pendingSaveTimersRef.current.set(questionId, timer);
       }
 
-      saveTimeoutRef.current = setTimeout(() => {
-        triggerSave(qId, updated);
-      }, 1500);
-
-      return {
-        ...prev,
-        [qId]: updated,
-      };
+      return nextAll;
     });
   };
 
   const toggleFlag = (questionId: string) => {
     setFlaggedQuestionIds((prev) => {
       const next = new Set(prev);
-      if (next.has(questionId)) {
-        next.delete(questionId);
-      } else {
-        next.add(questionId);
-      }
+      if (next.has(questionId)) next.delete(questionId);
+      else next.add(questionId);
       return next;
     });
   };
 
-  // Helper to determine if a question is answered
+  const questions = attempt?.questions ?? [];
+
   const isQuestionAnswered = (q: QuizQuestionDto) => {
     const ans = answers[q.id];
     if (!ans) return false;
     if (ans.selectedOptionIds && ans.selectedOptionIds.length > 0) return true;
     if (ans.textAnswer && ans.textAnswer.trim().length > 0) return true;
-    if (ans.matches && Object.keys(ans.matches).length > 0) return true;
+    if (ans.matches && Object.values(ans.matches).some((v) => Boolean(v?.trim()))) return true;
     return false;
   };
 
   const answeredCount = questions.filter(isQuestionAnswered).length;
   const unansweredCount = questions.length - answeredCount;
+  const completionPercent =
+    questions.length > 0 ? Math.round((answeredCount / questions.length) * 100) : 0;
 
   const handleOpenSubmitModal = () => {
-    // Immediate flush save before opening submit
-    if (currentQuestion) {
-      const currentAns = answers[currentQuestion.id];
-      if (currentAns) {
-        triggerSave(currentQuestion.id, currentAns);
-      }
+    // Flush any pending saves immediately
+    for (const [qId, timer] of pendingSaveTimersRef.current.entries()) {
+      clearTimeout(timer);
+      const payload = answers[qId];
+      if (payload) void triggerSave(qId, payload);
     }
-
-    if (unansweredCount > 0) {
-      setSubmitModal('incomplete');
-    } else {
-      setSubmitModal('normal');
-    }
+    pendingSaveTimersRef.current.clear();
+    setSubmitModal('confirm');
   };
 
   const handleConfirmSubmit = async () => {
     try {
       const result = await submitAttempt();
+      if (storageKey) {
+        try {
+          window.localStorage.removeItem(storageKey);
+        } catch {
+          // ignore
+        }
+      }
       setSubmitModal('none');
       const target = courseId
         ? `/courses/${courseId}/quiz-attempts/${result.attemptId}/result`
         : `/quiz-attempts/${result.attemptId}/result`;
       navigate(target, { replace: true });
-    } catch (err: any) {
-      alert(err?.message || 'Lỗi khi nộp bài. Vui lòng thử lại.');
-    }
-  };
-
-  const handleAutoSubmit = async () => {
-    try {
-      const result = await submitAttempt();
-      const target = courseId
-        ? `/courses/${courseId}/quiz-attempts/${result.attemptId}/result`
-        : `/quiz-attempts/${result.attemptId}/result`;
-      navigate(target, { replace: true });
     } catch {
-      // ignore auto-submit error, user can still review or retry
+      setSubmitModal('none');
+      setNetworkDisconnected(true);
     }
   };
 
-  // Format time remaining
+  const handleNavigateToResult = () => {
+    const targetAttemptId = submittedAttemptResultId || attempt?.id || attemptId;
+    const target = courseId
+      ? `/courses/${courseId}/quiz-attempts/${targetAttemptId}/result`
+      : `/quiz-attempts/${targetAttemptId}/result`;
+    navigate(target, { replace: true });
+  };
+
+  const jumpToQuestion = (idx: number) => {
+    setCurrentIndex(idx);
+    const el = document.getElementById(`quiz-question-${idx}`);
+    el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  };
+
   const formattedTime = useMemo(() => {
-    if (timeLeftSeconds == null) return '--:--';
+    if (timeLeftSeconds == null) return '--:--:--';
     const hours = Math.floor(timeLeftSeconds / 3600);
     const minutes = Math.floor((timeLeftSeconds % 3600) / 60);
     const seconds = timeLeftSeconds % 60;
-
     const pad = (n: number) => n.toString().padStart(2, '0');
-    if (hours > 0) {
-      return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
-    }
-    return `${pad(minutes)}:${pad(seconds)}`;
+    return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
   }, [timeLeftSeconds]);
 
-  const isUrgentTime = timeLeftSeconds != null && timeLeftSeconds <= 300; // < 5 mins
-  const isCriticalTime = timeLeftSeconds != null && timeLeftSeconds <= 60; // < 1 min
+  const isUrgentTime = timeLeftSeconds != null && timeLeftSeconds <= 300;
 
   if (isLoading) {
     return (
       <div className="flex h-screen items-center justify-center bg-background">
         <div className="text-center space-y-3">
-          <Loader2 className="h-8 w-8 animate-spin text-primary mx-auto" />
-          <p className="text-sm font-medium text-muted-foreground">Đang tải đề thi và thông tin lượt làm bài...</p>
+          <Loader2 className="h-8 w-8 animate-spin text-[#ff7a1a] mx-auto" />
+          <p className="text-sm font-medium text-muted-foreground">
+            Đang tải đề thi và thông tin lượt làm bài...
+          </p>
         </div>
       </div>
     );
@@ -274,7 +396,9 @@ export function QuizPlayerPage() {
           </div>
           <h2 className="text-lg font-bold text-foreground">Không tìm thấy bài thi</h2>
           <p className="text-xs text-muted-foreground">
-            {error instanceof Error ? error.message : 'Lượt thi này không tồn tại hoặc bạn không có quyền truy cập.'}
+            {error instanceof Error
+              ? error.message
+              : 'Lượt thi này không tồn tại hoặc bạn không có quyền truy cập.'}
           </p>
           <Button
             type="button"
@@ -290,558 +414,663 @@ export function QuizPlayerPage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-muted/20 text-foreground selection:bg-primary/20">
-      {/* Top Navbar Header (SCR-LRN-03) */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border bg-background/95 px-4 py-3 backdrop-blur shadow-sm">
-        <div className="flex items-center gap-3">
-          <div className="flex flex-col">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-primary">
-              Lần thi {attempt.attemptNo} • {questions.length} câu hỏi
-            </span>
-            <h1 className="text-sm sm:text-base font-bold text-foreground truncate max-w-[200px] sm:max-w-md">
-              Bài kiểm tra đánh giá kiến thức
-            </h1>
-          </div>
-        </div>
-
-        {/* Center: Countdown Timer */}
-        <div className="flex items-center gap-2">
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
+      {/* FLOATING CORNER TIMER (Always visible, toggleable) */}
+      <div className="fixed top-4 right-4 z-40">
+        {isTimerHidden ? (
+          <button
+            type="button"
+            onClick={() => setIsTimerHidden(false)}
+            aria-label="Hiện thời gian còn lại"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/95 backdrop-blur px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground shadow-md transition-colors"
+          >
+            <Eye className="h-3.5 w-3.5 text-[#ff7a1a]" />
+            <span>Hiện thời gian</span>
+          </button>
+        ) : (
           <div
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border font-mono font-bold text-xs sm:text-sm transition-colors ${
-              isCriticalTime
-                ? 'bg-rose-500 text-white border-rose-600 animate-pulse'
-                : isUrgentTime
-                ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30'
-                : 'bg-muted border-border text-foreground'
+            className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2 shadow-md backdrop-blur ${
+              isUrgentTime
+                ? 'border-rose-500/40 bg-rose-500/10 text-rose-500'
+                : 'border-border bg-card/95 text-foreground'
             }`}
           >
-            <Clock className={`h-4 w-4 ${isCriticalTime ? 'text-white' : 'text-primary'}`} />
-            <span>{formattedTime}</span>
+            <Clock className="h-4 w-4 text-[#ff7a1a] shrink-0" />
+            <div className="text-right">
+              <span className="text-[10px] text-muted-foreground block leading-none">
+                Thời gian còn lại
+              </span>
+              <span className="font-mono text-sm sm:text-base font-bold leading-tight">
+                {formattedTime}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsTimerHidden(true)}
+              aria-label="Ẩn thời gian còn lại"
+              title="Ẩn đồng hồ"
+              className="ml-1 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+            >
+              <EyeOff className="h-3.5 w-3.5" />
+            </button>
           </div>
+        )}
+      </div>
 
-          {/* Autosave Status Indicator */}
-          <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-muted-foreground px-2 py-1">
-            {autosaveState === 'saving' && (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                <span>Đang lưu...</span>
-              </>
-            )}
-            {autosaveState === 'saved' && (
-              <>
-                <CheckCircle className="h-3.5 w-3.5 text-emerald-500" />
-                <span>Đã lưu {lastSavedTime ? `(${lastSavedTime})` : ''}</span>
-              </>
-            )}
-            {autosaveState === 'error' && (
-              <>
-                <AlertTriangle className="h-3.5 w-3.5 text-rose-500" />
-                <span className="text-rose-500">Lỗi lưu</span>
-              </>
-            )}
-            {autosaveState === 'idle' && (
-              <>
-                <Cloud className="h-3.5 w-3.5 text-muted-foreground/60" />
-                <span>Tự động lưu</span>
-              </>
-            )}
+      {/* MAIN 2-COLUMN BODY */}
+      <div className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-6 grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-6 items-start">
+        {/* LEFT COLUMN: TITLE + ALL QUESTIONS */}
+        <main className="space-y-5">
+          <div className="space-y-2 pb-1">
+            <button
+              type="button"
+              onClick={() => {
+                if (courseId) navigate(`/courses/${courseId}/learn`);
+                else navigate(-1);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Thoát bài thi</span>
+            </button>
+            <h1 className="text-lg sm:text-2xl font-bold text-foreground">
+              Bài kiểm tra đánh giá kiến thức (Lần {attempt.attemptNo})
+            </h1>
           </div>
-        </div>
+          {questions.map((q, idx) => {
+            const normType = normalizeQuestionType(q.questionType);
+            const typeBadge = getTypeBadgeLabel(q);
+            const isAnswered = isQuestionAnswered(q);
+            const isFlagged = flaggedQuestionIds.has(q.id);
+            const isCurrent = idx === currentIndex;
+            const currentAns = answers[q.id] ?? {
+              selectedOptionIds: [],
+              textAnswer: '',
+              matches: {},
+            };
 
-        {/* Right: Submit Button */}
-        <div>
-          <Button
-            type="button"
-            variant="primary"
-            onClick={handleOpenSubmitModal}
-            disabled={isSubmitting}
-            className="h-9 px-4 text-xs font-semibold gap-1.5 shadow-sm"
-          >
-            <Send className="h-3.5 w-3.5" />
-            <span>Nộp bài thi</span>
-          </Button>
-        </div>
-      </header>
+            return (
+              <section
+                key={q.id}
+                id={`quiz-question-${idx}`}
+                onFocus={() => setCurrentIndex(idx)}
+                onClick={() => setCurrentIndex(idx)}
+                className={`rounded-2xl border bg-card p-5 sm:p-6 space-y-4 transition-colors ${
+                  isCurrent
+                    ? 'border-[#ff7a1a]/60 shadow-sm'
+                    : 'border-border hover:border-border/80'
+                }`}
+              >
+                {/* Question Header */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`inline-flex items-center rounded-md px-2.5 py-1 text-xs font-bold ${
+                        isAnswered || isCurrent
+                          ? 'bg-[#ff7a1a]/15 text-[#ff7a1a] border border-[#ff7a1a]/30'
+                          : 'bg-muted text-muted-foreground border border-border'
+                      }`}
+                    >
+                      Câu {idx + 1} / {questions.length}
+                    </span>
+                    <span className="inline-flex items-center rounded-md border border-border bg-muted/40 px-2 py-1 text-[11px] font-medium text-muted-foreground">
+                      {q.maxPoints} điểm
+                    </span>
+                    {typeBadge && (
+                      <span className="inline-flex items-center rounded-md border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-semibold text-sky-600 dark:text-sky-400">
+                        {typeBadge}
+                      </span>
+                    )}
+                  </div>
 
-      {/* Main Body: 2 Columns (Content & Navigation) */}
-      <div className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
-        {/* Left Column: Question Content (3 Cols) */}
-        <main className="lg:col-span-3 space-y-5">
-          {currentQuestion ? (
-            <div className="rounded-2xl border border-border bg-card p-5 sm:p-7 shadow-sm space-y-6">
-              {/* Question Header */}
-              <div className="flex items-center justify-between border-b border-border/70 pb-4">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center justify-center rounded-lg bg-primary text-primary-foreground font-bold text-xs h-6 px-2.5">
-                    Câu {currentIndex + 1}
-                  </span>
-                  <span className="text-xs font-semibold text-muted-foreground">
-                    ({currentQuestion.maxPoints} điểm)
-                  </span>
-                  <span className="text-[11px] font-bold text-muted-foreground bg-muted px-2 py-0.5 rounded uppercase">
-                    {currentQuestion.questionType}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleFlag(q.id);
+                    }}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+                      isFlagged
+                        ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                    }`}
+                  >
+                    <Flag className={`h-3.5 w-3.5 ${isFlagged ? 'fill-current' : ''}`} />
+                    <span>{isFlagged ? 'Đã gắn cờ' : 'Gắn cờ'}</span>
+                  </button>
                 </div>
 
-                {/* Flag Question Button */}
-                <Button
-                  type="button"
-                  variant={flaggedQuestionIds.has(currentQuestion.id) ? 'secondary' : 'ghost'}
-                  size="sm"
-                  onClick={() => toggleFlag(currentQuestion.id)}
-                  className={`h-8 px-2.5 text-xs font-medium gap-1.5 ${
-                    flaggedQuestionIds.has(currentQuestion.id)
-                      ? 'text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  <Flag className={`h-3.5 w-3.5 ${flaggedQuestionIds.has(currentQuestion.id) ? 'fill-current' : ''}`} />
-                  <span>{flaggedQuestionIds.has(currentQuestion.id) ? 'Đã gắn cờ' : 'Gắn cờ xem lại'}</span>
-                </Button>
-              </div>
-
-              {/* Question Stem */}
-              <div className="text-base sm:text-lg font-medium text-foreground leading-relaxed whitespace-pre-wrap">
-                {currentQuestion.stem}
-              </div>
-
-              {/* Question Answer Inputs by Type */}
-              <div className="space-y-4 pt-2">
-                {/* 1. MULTIPLE CHOICE */}
-                {currentQuestion.questionType === 'MULTIPLE_CHOICE' && (
-                  <div className="space-y-2.5">
-                    {currentQuestion.allowMultiple && (
-                      <p className="text-xs text-primary font-semibold">
-                        * Bạn có thể chọn nhiều hơn một đáp án đúng.
-                      </p>
-                    )}
-                    {currentQuestion.options.map((opt, idx) => {
-                      const selectedIds = answers[currentQuestion.id]?.selectedOptionIds ?? [];
-                      const isSelected = selectedIds.includes(opt.id);
-
-                      const handleSelect = () => {
-                        updateCurrentAnswer((prev) => {
-                          if (currentQuestion.allowMultiple) {
-                            const currentList = prev.selectedOptionIds ?? [];
-                            const nextList = currentList.includes(opt.id)
-                              ? currentList.filter((id: string) => id !== opt.id)
-                              : [...currentList, opt.id];
-                            return { ...prev, selectedOptionIds: nextList };
-                          } else {
-                            return { ...prev, selectedOptionIds: [opt.id] };
+                {/* Question Stem & Inputs */}
+                {normType === 'FILLBLANK' ? (
+                  <div className="space-y-4">
+                    {/\{\{([^}]+)\}\}/.test(q.stem) ? (
+                      <div className="text-sm sm:text-base text-foreground leading-loose flex flex-wrap items-center gap-1.5">
+                        {q.stem.split(/(\{\{[^}]+\}\})/g).map((part, pIdx) => {
+                          if (/^\{\{[^}]+\}\}$/.test(part)) {
+                            const blankIdx =
+                              q.stem
+                                .slice(0, q.stem.indexOf(part))
+                                .match(/\{\{[^}]+\}\}/g)?.length ?? 0;
+                            const parts = (currentAns.textAnswer || '').split(';');
+                            const val = parts[blankIdx] ?? '';
+                            return (
+                              <input
+                                key={pIdx}
+                                type="text"
+                                value={val}
+                                aria-label={`Ô trống ${blankIdx + 1}`}
+                                onChange={(e) => {
+                                  const nextParts = [...parts];
+                                  while (nextParts.length <= blankIdx) nextParts.push('');
+                                  nextParts[blankIdx] = e.target.value.replace(/;/g, ' ');
+                                  updateQuestionAnswer(q.id, (prev) => ({
+                                    ...prev,
+                                    textAnswer: nextParts.join(';'),
+                                  }));
+                                }}
+                                placeholder={`ô trống ${blankIdx + 1}`}
+                                className="inline-block w-36 h-8 rounded-lg border border-border bg-background px-2.5 text-xs sm:text-sm font-mono font-semibold text-foreground focus:outline-none focus:ring-1 focus:ring-[#ff7a1a]"
+                              />
+                            );
                           }
-                        });
-                      };
-
-                      return (
-                        <div
-                          key={opt.id}
-                          onClick={handleSelect}
-                          className={`flex items-start gap-3 p-3.5 sm:p-4 rounded-xl border cursor-pointer transition-all select-none ${
-                            isSelected
-                              ? 'border-primary bg-primary/5 text-foreground ring-1 ring-primary/40'
-                              : 'border-border bg-card hover:bg-muted/30 text-foreground'
-                          }`}
-                        >
-                          <div
-                            className={`h-5 w-5 rounded-${currentQuestion.allowMultiple ? 'md' : 'full'} border flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
-                              isSelected
-                                ? 'border-primary bg-primary text-primary-foreground'
-                                : 'border-muted-foreground/40 bg-background'
-                            }`}
-                          >
-                            {isSelected && (
-                              <span className="text-[10px] font-bold">
-                                {currentQuestion.allowMultiple ? '✓' : '●'}
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex-1 text-sm font-medium leading-relaxed">
-                            <span className="font-bold mr-2 text-muted-foreground">
-                              {String.fromCharCode(65 + idx)}.
-                            </span>
-                            {opt.content}
-                          </div>
+                          return <span key={pIdx}>{part}</span>;
+                        })}
+                      </div>
+                    ) : (
+                      <>
+                        <p className="text-sm sm:text-base font-medium text-foreground leading-relaxed whitespace-pre-wrap">
+                          {q.stem}
+                        </p>
+                        <div className="space-y-2">
+                          {(q.options.length > 0 ? q.options : [{ id: 'b-0', blankNo: 1 }]).map(
+                            (opt: any, bIdx: number) => {
+                              const parts = (currentAns.textAnswer || '').split(';');
+                              const val = parts[bIdx] ?? '';
+                              return (
+                                <div key={opt.id || bIdx} className="flex items-center gap-3">
+                                  <span className="text-xs font-semibold text-muted-foreground w-20 shrink-0">
+                                    Ô trống #{bIdx + 1}:
+                                  </span>
+                                  <Input
+                                    type="text"
+                                    value={val}
+                                    onChange={(e) => {
+                                      const nextParts = [...parts];
+                                      while (nextParts.length <= bIdx) nextParts.push('');
+                                      nextParts[bIdx] = e.target.value.replace(/;/g, ' ');
+                                      updateQuestionAnswer(q.id, (prev) => ({
+                                        ...prev,
+                                        textAnswer: nextParts.join(';'),
+                                      }));
+                                    }}
+                                    placeholder={`Nhập đáp án ô trống ${bIdx + 1}...`}
+                                    className="h-9 text-xs sm:text-sm flex-1"
+                                  />
+                                </div>
+                              );
+                            }
+                          )}
                         </div>
-                      );
-                    })}
+                      </>
+                    )}
                   </div>
+                ) : (
+                  <p className="text-sm sm:text-base font-medium text-foreground leading-relaxed whitespace-pre-wrap">
+                    {q.stem}
+                  </p>
                 )}
 
-                {/* 2. TRUE FALSE */}
-                {currentQuestion.questionType === 'TRUE_FALSE' && (
-                  <div className="grid grid-cols-2 gap-4">
-                    {['Đúng', 'Sai'].map((label) => {
-                      const opt = currentQuestion.options.find(
-                        (o) => o.content.toLowerCase() === label.toLowerCase()
-                      ) || currentQuestion.options[label === 'Đúng' ? 0 : 1];
-
-                      const selectedIds = answers[currentQuestion.id]?.selectedOptionIds ?? [];
-                      const isSelected = opt && selectedIds.includes(opt.id);
+                {/* MULTIPLE_CHOICE (Single & Multi) */}
+                {(normType === 'MULTIPLECHOICE' || !normType) && (
+                  <div className="space-y-2.5">
+                    {q.options.map((opt, oIdx) => {
+                      const selectedIds = currentAns.selectedOptionIds ?? [];
+                      const isSelected = selectedIds.includes(opt.id);
+                      const letter = String.fromCharCode(65 + oIdx);
 
                       const handleSelect = () => {
-                        if (!opt) return;
-                        updateCurrentAnswer((prev) => ({
-                          ...prev,
-                          selectedOptionIds: [opt.id],
-                        }));
+                        updateQuestionAnswer(
+                          q.id,
+                          (prev) => {
+                            if (q.allowMultiple) {
+                              const cur = prev.selectedOptionIds ?? [];
+                              const next = cur.includes(opt.id)
+                                ? cur.filter((id) => id !== opt.id)
+                                : [...cur, opt.id];
+                              return { ...prev, selectedOptionIds: next };
+                            }
+                            return { ...prev, selectedOptionIds: [opt.id] };
+                          },
+                          true
+                        );
                       };
 
                       return (
                         <button
-                          key={label}
+                          key={opt.id}
                           type="button"
                           onClick={handleSelect}
-                          className={`p-5 rounded-2xl border text-center font-bold text-base transition-all ${
+                          className={`w-full text-left flex items-center gap-3 p-3.5 rounded-xl border transition-all ${
                             isSelected
-                              ? 'border-primary bg-primary/10 text-primary ring-2 ring-primary/40 shadow-sm'
-                              : 'border-border bg-card hover:bg-muted/40 text-foreground'
+                              ? 'border-[#ff7a1a] bg-[#ff7a1a]/10 text-foreground'
+                              : 'border-border bg-background/70 hover:bg-muted/40 text-foreground'
                           }`}
                         >
-                          {label}
+                          <span
+                            className={`h-5 w-5 ${q.allowMultiple ? 'rounded-md' : 'rounded-full'} border flex items-center justify-center shrink-0 transition-colors ${
+                              isSelected
+                                ? 'border-[#ff7a1a] bg-[#ff7a1a] text-[#2b1100]'
+                                : 'border-muted-foreground/50 bg-transparent'
+                            }`}
+                          >
+                            {isSelected && (
+                              <span className="text-[10px] font-bold">
+                                {q.allowMultiple ? '✓' : '●'}
+                              </span>
+                            )}
+                          </span>
+                          <span className="text-xs sm:text-sm font-medium flex-1">
+                            <strong className="mr-2 text-muted-foreground">{letter}.</strong>
+                            {opt.content}
+                          </span>
                         </button>
                       );
                     })}
                   </div>
                 )}
 
-                {/* 3. FILL BLANK */}
-                {currentQuestion.questionType === 'FILL_BLANK' && (
-                  <div className="space-y-3">
-                    <p className="text-xs text-muted-foreground">
-                      Điền từ hoặc cụm từ thích hợp vào từng ô trống bên dưới:
-                    </p>
-                    <div className="space-y-2.5">
-                      {currentQuestion.options.map((opt, bIdx) => {
-                        const currentText = answers[currentQuestion.id]?.textAnswer ?? '';
-                        const parts = currentText.split(';');
-                        const val = parts[bIdx] ?? '';
+                {/* TRUE_FALSE */}
+                {normType === 'TRUEFALSE' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {['Đúng', 'Sai'].map((label, tIdx) => {
+                      const opt =
+                        q.options.find(
+                          (o) => o.content.toLowerCase() === label.toLowerCase()
+                        ) || q.options[tIdx];
+                      const selectedIds = currentAns.selectedOptionIds ?? [];
+                      const isSelected = Boolean(opt && selectedIds.includes(opt.id));
 
-                        const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-                          const newVal = e.target.value.replace(/;/g, ' ');
-                          const nextParts = [...parts];
-                          while (nextParts.length <= bIdx) nextParts.push('');
-                          nextParts[bIdx] = newVal;
-                          updateCurrentAnswer((prev) => ({
-                            ...prev,
-                            textAnswer: nextParts.join(';'),
-                          }));
-                        };
-
-                        return (
-                          <div key={opt.id || bIdx} className="flex items-center gap-3">
-                            <span className="text-xs font-semibold text-muted-foreground w-20 shrink-0">
-                              Ô trống #{bIdx + 1}:
-                            </span>
-                            <Input
-                              type="text"
-                              value={val}
-                              onChange={handleChange}
-                              placeholder={`Nhập đáp án cho ô trống ${bIdx + 1}...`}
-                              className="text-xs h-9 flex-1"
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
+                      return (
+                        <button
+                          key={label}
+                          type="button"
+                          onClick={() => {
+                            if (!opt) return;
+                            updateQuestionAnswer(
+                              q.id,
+                              (prev) => ({ ...prev, selectedOptionIds: [opt.id] }),
+                              true
+                            );
+                          }}
+                          className={`h-12 rounded-xl border font-bold text-sm flex items-center justify-center gap-2 transition-all ${
+                            isSelected
+                              ? 'border-[#ff7a1a] bg-[#ff7a1a]/85 text-[#2b1100] shadow-sm'
+                              : 'border-border bg-background/70 hover:bg-muted/40 text-foreground'
+                          }`}
+                        >
+                          <span>{label === 'Đúng' ? '✓ ĐÚNG' : '✕ SAI'}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
 
-                {/* 4. MATCHING */}
-                {currentQuestion.questionType === 'MATCHING' && (
-                  <div className="space-y-3">
-                    <p className="text-xs text-muted-foreground">
-                      Nối từng thuật ngữ ở vế trái với định nghĩa tương ứng ở vế phải:
-                    </p>
-                    <div className="space-y-3">
-                      {currentQuestion.options.map((opt) => {
-                        const currentMatches = answers[currentQuestion.id]?.matches ?? {};
-                        const selectedRight = currentMatches[opt.id] ?? '';
-
-                        const handleMatchSelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
-                          const val = e.target.value;
-                          updateCurrentAnswer((prev) => ({
-                            ...prev,
-                            matches: {
-                              ...(prev.matches ?? {}),
-                              [opt.id]: val,
-                            },
-                          }));
-                        };
-
+                {/* MATCHING */}
+                {normType === 'MATCHING' && (
+                  <div className="space-y-2.5">
+                    {(() => {
+                      const rightChoices = Array.from(
+                        new Set(
+                          q.options
+                            .map((o) => o.matchContent)
+                            .filter((m): m is string => Boolean(m && m.trim()))
+                        )
+                      );
+                      return q.options.map((opt, mIdx) => {
+                        const selectedRight = currentAns.matches?.[opt.id] ?? '';
                         return (
                           <div
                             key={opt.id}
-                            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border border-border bg-muted/20"
+                            className="grid grid-cols-1 sm:grid-cols-[1fr_1fr] gap-2.5 items-center rounded-xl border border-border bg-background/60 p-2.5"
                           >
-                            <span className="text-xs sm:text-sm font-semibold text-foreground flex-1">
-                              {opt.content}
-                            </span>
-                            <div className="sm:w-64">
-                              <select
-                                value={selectedRight}
-                                onChange={handleMatchSelect}
-                                className="w-full h-9 rounded-lg border border-border bg-background px-3 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                              >
-                                <option value="">-- Chọn vế phải tương ứng --</option>
-                                {currentQuestion.options.map((rightOpt) => (
-                                  <option
-                                    key={rightOpt.id}
-                                    value={rightOpt.matchContent || rightOpt.content}
-                                  >
-                                    {rightOpt.matchContent || rightOpt.content}
-                                  </option>
-                                ))}
-                              </select>
+                            <div className="flex items-center gap-2.5 px-2">
+                              <span className="h-6 w-6 rounded-md bg-muted text-xs font-bold flex items-center justify-center text-muted-foreground shrink-0">
+                                {mIdx + 1}
+                              </span>
+                              <span className="text-xs sm:text-sm font-medium text-foreground">
+                                {opt.content}
+                              </span>
                             </div>
+                            <select
+                              aria-label={`Ghép cặp cho ${opt.content}`}
+                              value={selectedRight}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                updateQuestionAnswer(
+                                  q.id,
+                                  (prev) => ({
+                                    ...prev,
+                                    matches: {
+                                      ...(prev.matches ?? {}),
+                                      [opt.id]: val,
+                                    },
+                                  }),
+                                  true
+                                );
+                              }}
+                              className="h-9 rounded-lg border border-border bg-card px-3 text-xs sm:text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-[#ff7a1a]"
+                            >
+                              <option value="">-- Chọn đáp án tương ứng --</option>
+                              {rightChoices.map((rc, rcIdx) => (
+                                <option key={rcIdx} value={rc}>
+                                  {rc}
+                                </option>
+                              ))}
+                            </select>
                           </div>
                         );
-                      })}
-                    </div>
+                      });
+                    })()}
                   </div>
                 )}
 
-                {/* 5. ESSAY */}
-                {(currentQuestion.questionType === 'SHORT_ESSAY' || currentQuestion.questionType === 'ESSAY') && (
-                  <div className="space-y-2">
-                    <label htmlFor="essay-answer" className="text-xs font-semibold text-foreground">
-                      Bài làm tự luận của bạn:
-                    </label>
-                    <textarea
-                      id="essay-answer"
-                      rows={8}
-                      value={answers[currentQuestion.id]?.textAnswer ?? ''}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        updateCurrentAnswer((prev) => ({
+                {/* SHORT_ESSAY */}
+                {normType === 'SHORTESSAY' && (
+                  <div className="relative">
+                    <Input
+                      type="text"
+                      value={currentAns.textAnswer ?? ''}
+                      onChange={(e) =>
+                        updateQuestionAnswer(q.id, (prev) => ({
                           ...prev,
-                          textAnswer: val,
-                        }));
-                      }}
-                      placeholder="Nhập câu trả lời chi tiết của bạn tại đây..."
-                      className="w-full rounded-xl border border-border bg-background p-3.5 text-xs sm:text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary leading-relaxed"
+                          textAnswer: e.target.value,
+                        }))
+                      }
+                      placeholder="Nhập câu trả lời ngắn..."
+                      className="h-11 pr-24 text-sm"
                     />
-                    <div className="flex justify-end text-[11px] text-muted-foreground">
-                      {(answers[currentQuestion.id]?.textAnswer ?? '').length} ký tự
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-muted-foreground">
+                      {(currentAns.textAnswer ?? '').length} ký tự
+                    </span>
+                  </div>
+                )}
+
+                {/* ESSAY */}
+                {normType === 'ESSAY' && (
+                  <div className="rounded-xl border border-border bg-background/70 overflow-hidden focus-within:ring-1 focus-within:ring-[#ff7a1a]">
+                    <div className="flex items-center justify-between border-b border-border bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground">
+                      <div className="flex items-center gap-1.5">
+                        <span className="p-1 rounded hover:bg-muted">
+                          <Bold className="h-3.5 w-3.5" />
+                        </span>
+                        <span className="p-1 rounded hover:bg-muted">
+                          <Italic className="h-3.5 w-3.5" />
+                        </span>
+                        <span className="p-1 rounded hover:bg-muted">
+                          <Code className="h-3.5 w-3.5" />
+                        </span>
+                        <span className="p-1 rounded hover:bg-muted">
+                          <List className="h-3.5 w-3.5" />
+                        </span>
+                        <span className="ml-2 text-[11px]">Hỗ trợ Markdown &amp; Code</span>
+                      </div>
+                    </div>
+                    <textarea
+                      rows={5}
+                      value={currentAns.textAnswer ?? ''}
+                      onChange={(e) =>
+                        updateQuestionAnswer(q.id, (prev) => ({
+                          ...prev,
+                          textAnswer: e.target.value,
+                        }))
+                      }
+                      placeholder="Nhập bài viết tự luận chi tiết của bạn..."
+                      className="w-full bg-transparent p-3.5 text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none resize-y"
+                    />
+                    <div className="flex items-center justify-between border-t border-border/60 px-3.5 py-2 text-[11px] text-muted-foreground">
+                      <span className="text-emerald-600 dark:text-emerald-400">
+                        ✓ Tự động lưu nháp bài làm
+                      </span>
+                      <span>
+                        {(currentAns.textAnswer ?? '').trim()
+                          ? (currentAns.textAnswer ?? '').trim().split(/\s+/).length
+                          : 0}{' '}
+                        từ
+                      </span>
                     </div>
                   </div>
                 )}
-              </div>
-
-              {/* Bottom Navigation Buttons */}
-              <div className="flex items-center justify-between border-t border-border/70 pt-5">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setCurrentIndex((idx) => Math.max(0, idx - 1))}
-                  disabled={currentIndex === 0}
-                  className="h-9 px-3.5 text-xs font-semibold gap-1.5"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                  Câu trước
-                </Button>
-
-                <div className="text-xs text-muted-foreground font-medium">
-                  {currentIndex + 1} / {questions.length}
-                </div>
-
-                {currentIndex < questions.length - 1 ? (
-                  <Button
-                    type="button"
-                    variant="primary"
-                    onClick={() => setCurrentIndex((idx) => Math.min(questions.length - 1, idx + 1))}
-                    className="h-9 px-3.5 text-xs font-semibold gap-1.5"
-                  >
-                    Câu sau
-                    <ChevronRight className="h-4 w-4" />
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="primary"
-                    onClick={handleOpenSubmitModal}
-                    className="h-9 px-4 text-xs font-semibold gap-1.5"
-                  >
-                    Hoàn thành & Nộp
-                    <Send className="h-3.5 w-3.5" />
-                  </Button>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="rounded-2xl border border-border bg-card p-12 text-center text-muted-foreground text-xs">
-              Chưa có câu hỏi nào trong bài kiểm tra này.
-            </div>
-          )}
+              </section>
+            );
+          })}
         </main>
 
-        {/* Right Column: Question Navigator Sidebar (1 Col) */}
-        <aside className="lg:col-span-1 space-y-4">
-          <div className="sticky top-20 rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-sm space-y-4">
-            <div className="border-b border-border pb-3">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                Danh sách câu hỏi
-              </h3>
-              <div className="flex items-center justify-between text-[11px] text-muted-foreground mt-1">
-                <span>Đã làm: {answeredCount}/{questions.length}</span>
-                <span>Gắn cờ: {flaggedQuestionIds.size}</span>
-              </div>
-            </div>
+        {/* RIGHT STICKY SIDEBAR: QUESTION NAVIGATOR & SUBMIT */}
+        <aside className="lg:sticky lg:top-20 rounded-2xl border border-border bg-card p-4 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-bold text-foreground">Điều hướng câu hỏi</h2>
+            <span className="text-[11px] font-semibold text-muted-foreground">
+              {answeredCount}/{questions.length} đã làm
+            </span>
+          </div>
 
-            {/* Questions Grid Palette */}
-            <div className="grid grid-cols-5 gap-2 max-h-72 overflow-y-auto p-0.5">
-              {questions.map((q, idx) => {
-                const isCurrent = idx === currentIndex;
-                const isAnswered = isQuestionAnswered(q);
-                const isFlagged = flaggedQuestionIds.has(q.id);
+          <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+            <div
+              className="h-full bg-[#ff7a1a] transition-all duration-300"
+              style={{ width: `${completionPercent}%` }}
+            />
+          </div>
 
-                return (
-                  <button
-                    key={q.id}
-                    type="button"
-                    onClick={() => setCurrentIndex(idx)}
-                    className={`relative h-9 rounded-lg font-bold text-xs flex items-center justify-center transition-all ${
-                      isCurrent
-                        ? 'ring-2 ring-primary ring-offset-2 ring-offset-background z-10'
-                        : ''
-                    } ${
-                      isAnswered
-                        ? 'bg-primary text-primary-foreground hover:bg-primary/90'
-                        : 'border border-border bg-muted/40 hover:bg-muted text-foreground'
-                    }`}
-                  >
-                    <span>{idx + 1}</span>
-                    {isFlagged && (
-                      <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-amber-500 ring-2 ring-background" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+          <div className="grid grid-cols-5 gap-2">
+            {questions.map((q, idx) => {
+              const isAnswered = isQuestionAnswered(q);
+              const isCurrent = idx === currentIndex;
+              const isFlagged = flaggedQuestionIds.has(q.id);
 
-            {/* Legend */}
-            <div className="space-y-1.5 text-[11px] text-muted-foreground border-t border-border pt-3">
-              <div className="flex items-center gap-2">
-                <span className="h-3 w-3 rounded bg-primary" />
-                <span>Đã trả lời</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="h-3 w-3 rounded border border-border bg-muted/40" />
-                <span>Chưa trả lời</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="h-3 w-3 rounded bg-amber-500" />
-                <span>Đã gắn cờ</span>
-              </div>
-            </div>
+              return (
+                <button
+                  key={q.id}
+                  type="button"
+                  onClick={() => jumpToQuestion(idx)}
+                  className={`relative h-9 rounded-lg text-xs font-bold border transition-all ${
+                    isAnswered
+                      ? 'bg-[#ff7a1a] border-[#ff7a1a] text-[#2b1100]'
+                      : isCurrent
+                        ? 'bg-background border-[#ff7a1a] text-foreground ring-1 ring-[#ff7a1a]/40'
+                        : 'bg-background border-border text-muted-foreground hover:text-foreground hover:border-foreground/40'
+                  }`}
+                >
+                  {idx + 1}
+                  {isFlagged && (
+                    <span className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
 
-            {/* Quick Submit Button */}
-            <div className="pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleOpenSubmitModal}
-                disabled={isSubmitting}
-                className="w-full h-9 text-xs font-semibold gap-1.5"
-              >
-                <Send className="h-3.5 w-3.5" />
-                Nộp bài ngay
-              </Button>
+          <div className="pt-2 border-t border-border space-y-2.5">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-muted-foreground">Tiến độ hoàn thành</span>
+              <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                {completionPercent}%
+              </span>
             </div>
+            <Button
+              type="button"
+              onClick={handleOpenSubmitModal}
+              disabled={isSubmitting}
+              className="w-full h-10 rounded-xl bg-[#ff7a1a] hover:bg-[#ff7a1a]/90 text-[#2b1100] font-bold text-xs sm:text-sm gap-2 shadow-sm"
+            >
+              <Play className="h-3.5 w-3.5 fill-current" />
+              NỘP BÀI THI
+            </Button>
           </div>
         </aside>
       </div>
 
-      {/* Submit Confirmation Dialog - Variant 1: Normal Submit */}
+      {/* MODAL 1: XÁC NHẬN NỘP BÀI */}
       <Dialog
-        open={submitModal === 'normal'}
+        open={submitModal === 'confirm'}
         onOpenChange={(open) => !open && setSubmitModal('none')}
       >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <div className="flex items-center gap-2 text-primary mb-1">
-              <CheckCircle className="h-5 w-5" />
-              <DialogTitle>Xác nhận nộp bài thi</DialogTitle>
+        <DialogContent className="sm:max-w-md p-6 space-y-4">
+          <div className="flex items-start gap-3">
+            <div className="h-10 w-10 rounded-xl bg-[#ff7a1a]/15 border border-[#ff7a1a]/30 text-[#ff7a1a] flex items-center justify-center shrink-0">
+              <FileText className="h-5 w-5" />
             </div>
-            <DialogDescription>
-              Bạn đã hoàn thành toàn bộ <strong>{answeredCount}/{questions.length}</strong> câu hỏi. Bạn có chắc chắn muốn nộp bài để kết thúc lần thi này không?
-            </DialogDescription>
-          </DialogHeader>
+            <div className="space-y-1">
+              <h2 className="text-lg font-bold text-foreground">Nộp bài kiểm tra?</h2>
+              <p className="text-xs text-muted-foreground">
+                Vui lòng rà soát lại tiến độ trước khi đóng bài thi.
+              </p>
+            </div>
+          </div>
 
-          <DialogFooter className="gap-2 sm:gap-0 pt-2">
+          <div className="rounded-xl border border-border bg-muted/30 p-3.5 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                Đã làm {answeredCount} / {questions.length} câu
+              </span>
+              <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                {completionPercent}% hoàn thành
+              </span>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+              <div
+                className="h-full bg-emerald-500 transition-all"
+                style={{ width: `${completionPercent}%` }}
+              />
+            </div>
+            {unansweredCount > 0 && (
+              <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                Còn {unansweredCount} câu chưa trả lời sẽ được tính 0 điểm.
+              </p>
+            )}
+          </div>
+
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            Sau khi nộp, hệ thống sẽ chốt điểm số và bạn không thể thay đổi đáp án. Bạn có chắc chắn muốn nộp bài thi ngay bây giờ?
+          </p>
+
+          <div className="flex items-center justify-end gap-2.5 pt-1">
             <Button
               type="button"
               variant="outline"
               onClick={() => setSubmitModal('none')}
               disabled={isSubmitting}
-            >
-              Tiếp tục làm
-            </Button>
-            <Button
-              type="button"
-              variant="primary"
-              onClick={handleConfirmSubmit}
-              disabled={isSubmitting}
-            >
-              {isSubmitting ? 'Đang nộp bài...' : 'Đồng ý nộp bài'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Submit Confirmation Dialog - Variant 2: Incomplete Warning */}
-      <Dialog
-        open={submitModal === 'incomplete'}
-        onOpenChange={(open) => !open && setSubmitModal('none')}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <div className="flex items-center gap-2 text-amber-500 mb-1">
-              <AlertTriangle className="h-5 w-5" />
-              <DialogTitle>Cảnh báo: Còn câu hỏi chưa trả lời</DialogTitle>
-            </div>
-            <DialogDescription>
-              Bạn còn <strong>{unansweredCount}</strong> câu hỏi chưa trả lời (mới hoàn thành {answeredCount}/{questions.length} câu). Những câu chưa làm sẽ được tính 0 điểm. Bạn có chắc muốn nộp ngay không?
-            </DialogDescription>
-          </DialogHeader>
-
-          <DialogFooter className="gap-2 sm:gap-0 pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setSubmitModal('none')}
-              disabled={isSubmitting}
+              className="text-xs font-semibold"
             >
               Quay lại làm tiếp
             </Button>
             <Button
               type="button"
-              variant="destructive"
               onClick={handleConfirmSubmit}
               disabled={isSubmitting}
+              className="bg-[#ff7a1a] hover:bg-[#ff7a1a]/90 text-[#2b1100] font-bold text-xs gap-1.5"
             >
-              {isSubmitting ? 'Đang nộp...' : 'Vẫn muốn nộp bài'}
+              {isSubmitting ? 'Đang nộp...' : 'Nộp bài ngay'}
+              <ArrowRight className="h-3.5 w-3.5" />
             </Button>
-          </DialogFooter>
+          </div>
         </DialogContent>
       </Dialog>
 
-      {/* Submit Confirmation Dialog - Variant 3: Time-Up Auto-Submit */}
+      {/* MODAL 2: HẾT THỜI GIAN LÀM BÀI */}
       <Dialog open={submitModal === 'timeup'} onOpenChange={() => {}}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <div className="flex items-center gap-2 text-rose-500 mb-1">
-              <Clock className="h-5 w-5" />
-              <DialogTitle>Đã hết giờ làm bài!</DialogTitle>
+        <DialogContent className="sm:max-w-md p-6 space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-500 flex items-center justify-center shrink-0">
+              <Hourglass className="h-5 w-5" />
             </div>
-            <DialogDescription>
-              Thời gian làm bài của bạn đã kết thúc. Hệ thống đang tự động lưu các câu trả lời hiện tại và nộp bài để chấm điểm...
-            </DialogDescription>
-          </DialogHeader>
+            <h2 className="text-lg font-bold text-foreground">Hết giờ làm bài!</h2>
+          </div>
 
-          <div className="py-4 text-center">
-            <Loader2 className="h-8 w-8 animate-spin text-primary mx-auto" />
-            <p className="text-xs text-muted-foreground mt-2">Đang xử lý kết quả chấm tự động...</p>
+          <div className="rounded-xl border border-border bg-muted/30 p-3.5 space-y-2.5">
+            <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+              <RefreshCw
+                className={`h-3.5 w-3.5 text-[#ff7a1a] ${!timeupCompleted ? 'animate-spin' : ''}`}
+              />
+              <span>Tự động nộp bài và niêm phong</span>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+              <div
+                className={`h-full bg-[#ff7a1a] transition-all duration-500 ${
+                  timeupCompleted ? 'w-full' : 'w-2/3 animate-pulse'
+                }`}
+              />
+            </div>
+          </div>
+
+          {timeupCompleted && (
+            <>
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>Đã nộp bài thành công</span>
+              </div>
+
+              <div className="flex justify-center pt-1">
+                <Button
+                  type="button"
+                  onClick={handleNavigateToResult}
+                  className="bg-[#ff7a1a] hover:bg-[#ff7a1a]/90 text-[#2b1100] font-bold text-xs px-5"
+                >
+                  Xem kết quả &amp; bài giải
+                </Button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* MODAL 3: CẢNH BÁO MẤT KẾT NỐI */}
+      <Dialog
+        open={networkDisconnected}
+        onOpenChange={(open) => !open && setNetworkDisconnected(false)}
+      >
+        <DialogContent className="sm:max-w-md p-6 space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-500 flex items-center justify-center shrink-0">
+              <WifiOff className="h-5 w-5" />
+            </div>
+            <h2 className="text-lg font-bold text-foreground">Mất kết nối mạng</h2>
+          </div>
+
+          <div className="rounded-xl border border-border bg-muted/30 p-3.5 space-y-2 text-xs text-muted-foreground leading-relaxed">
+            <p>
+              Không thể gửi đáp án tới máy chủ. Hệ thống đang tự động kích hoạt tiến trình kết nối ngầm.
+            </p>
+            <p className="font-semibold text-amber-600 dark:text-amber-400">
+              ⚠ KHÔNG tắt tab hoặc tải lại trình duyệt để bảo toàn câu hỏi đã làm.
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-border bg-muted/30 p-3.5 space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-rose-500 font-medium">
+                ● Đang thử kết nối lại...
+              </span>
+              <span className="font-mono text-muted-foreground">
+                Lần thử {retryAttemptCount} / 5
+              </span>
+            </div>
+            <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-medium">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+              <span>Dữ liệu cục bộ: An toàn trong LocalStorage ({answeredCount} câu)</span>
+            </div>
+          </div>
+
+          <div className="flex justify-center pt-1">
+            <Button
+              type="button"
+              onClick={() => void flushPendingAnswers()}
+              disabled={isRetryingSync}
+              className="bg-[#ff7a1a] hover:bg-[#ff7a1a]/90 text-[#2b1100] font-bold text-xs px-5 gap-1.5"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isRetryingSync ? 'animate-spin' : ''}`} />
+              {isRetryingSync ? 'Đang thử lại...' : 'Thử lại ngay'}
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

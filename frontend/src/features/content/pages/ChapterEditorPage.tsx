@@ -1364,19 +1364,21 @@ export function ChapterEditorPage() {
 
           {/* Right: Actions */}
           <div className="flex items-center gap-2 shrink-0">
-            {/* Lưu nháp (Chỉ lưu khi click) */}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => handleSaveDraft()}
-              disabled={isSaving || isCreating}
-              className="text-xs h-8 px-3.5 font-medium border-border/80 hover:bg-muted"
-            >
-              {isSaving || isCreating ? 'Đang lưu...' : 'Lưu nháp'}
-            </Button>
+            {/* Lưu nháp (Chỉ hiện khi chương chưa xuất bản) */}
+            {!(chapter?.status === 'PUBLISHED' && !isNewMode) && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleSaveDraft()}
+                disabled={isSaving || isCreating}
+                className="text-xs h-8 px-3.5 font-medium border-border/80 hover:bg-muted"
+              >
+                {isSaving || isCreating ? 'Đang lưu...' : 'Lưu nháp'}
+              </Button>
+            )}
 
-            {/* Đăng tải */}
+            {/* Đăng tải / Lưu lại (khi đã xuất bản) */}
             <Button
               type="button"
               size="sm"
@@ -1384,7 +1386,13 @@ export function ChapterEditorPage() {
               disabled={isPublishing || isSaving || isCreating}
               className="bg-[#ff7a1a] hover:bg-[#ff7a1a]/90 text-[#3b1700] text-xs h-8 px-4 font-bold rounded-lg shadow-xs"
             >
-              {isPublishing ? 'Đang đăng...' : 'Đăng tải'}
+              {chapter?.status === 'PUBLISHED' && !isNewMode
+                ? isPublishing || isSaving
+                  ? 'Đang lưu...'
+                  : 'Lưu lại'
+                : isPublishing
+                  ? 'Đang đăng...'
+                  : 'Đăng tải'}
             </Button>
 
             {/* Menu 3 chấm (CHỈ GIỮ 3 MỤC: Chế độ truy cập, Lịch sử phiên bản, Xóa chương) */}

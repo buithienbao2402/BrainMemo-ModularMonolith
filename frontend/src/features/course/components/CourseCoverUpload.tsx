@@ -60,7 +60,7 @@ export function CourseCoverUpload({
 
   return (
     <div className="space-y-3">
-      <div className="relative aspect-video w-full max-w-md rounded-2xl overflow-hidden border-2 border-dashed border-border bg-muted/50 flex flex-col items-center justify-center group">
+      <div className="relative aspect-[3/4] w-full max-w-[260px] rounded-2xl overflow-hidden border-2 border-dashed border-border bg-muted/50 flex flex-col items-center justify-center group">
         {previewUrl ? (
           <>
             <img
@@ -102,7 +102,7 @@ export function CourseCoverUpload({
                 Tải ảnh bìa cho khóa học
               </p>
               <p className="text-xs text-muted-foreground">
-                Hỗ trợ PNG, JPG, WebP. Tối đa 5 MB (theo DEC-05). Tỷ lệ 16:9 khuyên dùng.
+                Hỗ trợ PNG, JPG, WebP. Tối đa 5 MB (theo DEC-05). Tỷ lệ 3:4 khuyên dùng.
               </p>
             </div>
             <Button
