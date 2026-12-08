@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiClient, unwrapApi } from '@/shared/api';
+import { apiClient, queryKeys, unwrapApi } from '@/shared/api';
 import type {
   AuditLogDto,
   CourseReviewQueueItemDto,
@@ -350,6 +350,12 @@ export function useAdminCourseReviewQueue(params?: {
   });
 }
 
+function invalidateCoursePublishQueries(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: moderationQueryKeys.all });
+  queryClient.invalidateQueries({ queryKey: queryKeys.discovery.all });
+  queryClient.invalidateQueries({ queryKey: queryKeys.courses.all });
+}
+
 export function useApproveCoursePublish() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -361,7 +367,7 @@ export function useApproveCoursePublish() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: moderationQueryKeys.all });
+      invalidateCoursePublishQueries(queryClient);
     },
   });
 }
@@ -378,7 +384,7 @@ export function useRejectCoursePublish() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: moderationQueryKeys.all });
+      invalidateCoursePublishQueries(queryClient);
     },
   });
 }
@@ -394,7 +400,7 @@ export function useUnpublishCoursePublish() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: moderationQueryKeys.all });
+      invalidateCoursePublishQueries(queryClient);
     },
   });
 }
