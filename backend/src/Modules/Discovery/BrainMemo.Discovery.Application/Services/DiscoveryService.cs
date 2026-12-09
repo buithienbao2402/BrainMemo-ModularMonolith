@@ -3,7 +3,9 @@ using BrainMemo.BuildingBlocks.Abstractions.Storage;
 using BrainMemo.Course.Contracts;
 using BrainMemo.Course.Contracts.Dtos;
 using BrainMemo.Course.Contracts.Enums;
+using CourseCardDto = BrainMemo.Discovery.Contracts.Dtos.CourseCardDto;
 using CourseSnapshotDto = BrainMemo.Course.Contracts.Dtos.CourseSnapshotDto;
+using UserRefDto = BrainMemo.Discovery.Contracts.Dtos.UserRefDto;
 using BrainMemo.Discovery.Contracts;
 using BrainMemo.Discovery.Contracts.Dtos;
 using BrainMemo.Discovery.Domain.Entities;
@@ -90,8 +92,8 @@ public sealed class DiscoveryService : IDiscoveryContract
                 {
                     var enrolledResult = _courseContract.ListUserCourses(
                         currentUserId.Value,
-                        UserCourseRelation.Enrolled,
-                        CourseAudience.All,
+                        UserCourseRelation.EnrolledActive,
+                        CourseAudience.Self,
                         null,
                         10);
                     if (enrolledResult.IsSuccess && enrolledResult.Value.Items.Count > 0)
