@@ -719,6 +719,7 @@ public class ContentContractService(
             createdIds.Add(q.Id);
         }
 
+        contentRepository.SaveChangesAsync().GetAwaiter().GetResult();
         return Result.Success<IReadOnlyList<Guid>>(createdIds);
     }
 
@@ -769,6 +770,7 @@ public class ContentContractService(
 
         blocks.Add(flashcardBlock);
         contentRepository.ReplaceBlocksAsync(chapterId, blocks).GetAwaiter().GetResult();
+        contentRepository.SaveChangesAsync().GetAwaiter().GetResult();
 
         return Result.Success();
     }

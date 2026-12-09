@@ -222,17 +222,6 @@ public sealed class AiJobBackgroundWorker(
                     return;
                 }
 
-                if (job.SourceChapterId.HasValue)
-                {
-                    Result importResult = contentContract.ImportAiGeneratedFlashcards(job.SourceChapterId.Value, job.UserId, job.Id, cards);
-                    if (importResult.IsFailure)
-                    {
-                        job.MarkFailed(importResult.Error.Message);
-                        await dbContext.SaveChangesAsync(ct);
-                        return;
-                    }
-                }
-
                 string resultJson = JsonSerializer.Serialize(cards, CamelJsonOpts);
                 sw.Stop();
                 job.MarkCompleted(cards.Length, resultJson, modelName, (int)sw.ElapsedMilliseconds);
