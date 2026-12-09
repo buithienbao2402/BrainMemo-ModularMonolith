@@ -11,6 +11,7 @@ import {
   useMarkAllNotificationsReadMutation,
   useMarkNotificationReadMutation,
   useNotificationsQuery,
+  useUnreadCountQuery,
   type NotificationDto,
 } from '../api/notificationApi';
 import {
@@ -89,6 +90,12 @@ export function NotificationsPage() {
     page,
     pageSize: 10,
   });
+  const { data: allNotificationsMeta } = useNotificationsQuery({
+    unreadOnly: false,
+    page: 1,
+    pageSize: 1,
+  });
+  const { data: unreadCountData } = useUnreadCountQuery(!isMock);
 
   useEffect(() => {
     if (!isMock) {
@@ -183,13 +190,30 @@ export function NotificationsPage() {
   };
 
   // Unread count
-  const unreadCount = useMemo(
-    () => notifications.filter((item) => item.isUnread).length,
-    [notifications]
-  );
+  const unreadCount = useMemo(() => {
+    if (!isMock && typeof unreadCountData?.count === 'number') {
+      return unreadCountData.count;
+    }
+    return notifications.filter((item) => item.isUnread).length;
+  }, [isMock, unreadCountData?.count, notifications]);
 
-  // Total display count (matches 12 in the screenshot pill when default)
-  const totalCount = notifications.length === 9 ? 12 : notifications.length;
+  // Total display count (preserve total across tab switches)
+  const totalCount = useMemo(() => {
+    if (!isMock) {
+      return (
+        allNotificationsMeta?.meta?.totalItems ??
+        (selectedCategory !== 'UNREAD' ? apiNotifications?.meta?.totalItems : undefined) ??
+        notifications.length
+      );
+    }
+    return notifications.length === 9 ? 12 : notifications.length;
+  }, [
+    isMock,
+    allNotificationsMeta?.meta?.totalItems,
+    selectedCategory,
+    apiNotifications?.meta?.totalItems,
+    notifications.length,
+  ]);
 
   // Filtered notifications
   const filteredNotifications = useMemo(() => {
