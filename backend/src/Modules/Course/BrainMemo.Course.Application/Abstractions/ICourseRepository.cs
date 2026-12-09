@@ -36,6 +36,8 @@ public interface ICourseRepository
     Task<int> GetNominationCountAsync(Guid courseId, CancellationToken ct = default);
     Task<Page<CourseEntity>> ListUserCoursesAsync(Guid userId, UserCourseRelation relation, CourseAudience audience, Guid? afterId, int limit, CancellationToken ct = default);
     Task<PagedResult<CourseEntity>> ListProfileCoursesPagedAsync(Guid userId, int page, int pageSize, CancellationToken ct = default);
+    Task<PagedResult<CourseEntity>> ListProfileEnrolledCoursesPagedAsync(Guid userId, bool includeNonPublic, int page, int pageSize, CancellationToken ct = default) =>
+        ListMyEnrolledCoursesPagedAsync(userId, page, pageSize, ct);
     Task<PagedResult<CourseEntity>> ListMyOwnedCoursesPagedAsync(Guid userId, int page, int pageSize, CancellationToken ct = default);
     Task<PagedResult<CourseEntity>> ListMyEnrolledCoursesPagedAsync(Guid userId, int page, int pageSize, CancellationToken ct = default);
     Task<Page<Guid>> ListActiveLearnerIdsAsync(Guid courseId, Guid? afterId, int limit, CancellationToken ct = default);

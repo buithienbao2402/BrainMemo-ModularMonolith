@@ -1,6 +1,8 @@
 using BrainMemo.Assessment.Contracts;
 using BrainMemo.BuildingBlocks.Abstractions.Storage;
 using BrainMemo.Course.Contracts;
+using BrainMemo.Course.Contracts.Dtos;
+using BrainMemo.Course.Contracts.Enums;
 using CourseSnapshotDto = BrainMemo.Course.Contracts.Dtos.CourseSnapshotDto;
 using BrainMemo.Discovery.Contracts;
 using BrainMemo.Discovery.Contracts.Dtos;
@@ -58,31 +60,113 @@ public sealed class DiscoveryService : IDiscoveryContract
 
         // 3. Đang học dở nếu đăng nhập (FR-DSC-03)
         List<CourseEntry> orderedInProgressEntries = [];
+        List<Guid> orderedInProgressIds = [];
+        Dictionary<Guid, CourseSummaryDto> fallbackSummaries = [];
         Dictionary<Guid, double> progressPercentByCourse = [];
-        if (currentUserId.HasValue && _learningContract is not null)
+        if (currentUserId.HasValue && (_learningContract is not null || _courseContract is not null))
         {
             try
             {
-                var inProgressResult = _learningContract.ListInProgressCourses(currentUserId.Value, null, 10);
-                if (inProgressResult.IsSuccess && inProgressResult.Value.Items.Count > 0)
-                {
-                    IReadOnlyList<CourseEntry> inProgressEntries = await _entryRepository.GetByIdsAsync(
-                        inProgressResult.Value.Items,
-                        ct);
+                List<Guid> candidateIds = [];
+                HashSet<Guid> seenIds = [];
 
-                    Dictionary<Guid, CourseEntry> byId = inProgressEntries.ToDictionary(e => e.CourseId);
-                    foreach (Guid courseId in inProgressResult.Value.Items)
+                if (_learningContract is not null)
+                {
+                    var inProgressResult = _learningContract.ListInProgressCourses(currentUserId.Value, null, 10);
+                    if (inProgressResult.IsSuccess && inProgressResult.Value.Items.Count > 0)
                     {
-                        if (!byId.TryGetValue(courseId, out CourseEntry? entry))
+                        foreach (Guid id in inProgressResult.Value.Items)
                         {
-                            continue;
+                            if (seenIds.Add(id))
+                            {
+                                candidateIds.Add(id);
+                            }
+                        }
+                    }
+                }
+
+                // Bổ sung các khóa đã ghi danh nhưng chưa hoàn thành block nào (0%)
+                if (candidateIds.Count < 10 && _courseContract is not null)
+                {
+                    var enrolledResult = _courseContract.ListUserCourses(
+                        currentUserId.Value,
+                        UserCourseRelation.Enrolled,
+                        CourseAudience.All,
+                        null,
+                        10);
+                    if (enrolledResult.IsSuccess && enrolledResult.Value.Items.Count > 0)
+                    {
+                        foreach (CourseSummaryDto summary in enrolledResult.Value.Items)
+                        {
+                            if (candidateIds.Count >= 10)
+                            {
+                                break;
+                            }
+
+                            if (seenIds.Add(summary.Id))
+                            {
+                                candidateIds.Add(summary.Id);
+                                fallbackSummaries[summary.Id] = summary;
+                            }
+                        }
+                    }
+                }
+
+                if (candidateIds.Count > 0)
+                {
+                    foreach (Guid courseId in candidateIds)
+                    {
+                        if (_learningContract is not null)
+                        {
+                            var progressResult = _learningContract.GetCourseProgress(currentUserId.Value, courseId);
+                            if (progressResult.IsSuccess)
+                            {
+                                if (progressResult.Value.Percent >= 100)
+                                {
+                                    continue;
+                                }
+
+                                progressPercentByCourse[courseId] = progressResult.Value.Percent;
+                            }
                         }
 
-                        orderedInProgressEntries.Add(entry);
-                        var progressResult = _learningContract.GetCourseProgress(currentUserId.Value, courseId);
-                        if (progressResult.IsSuccess)
+                        orderedInProgressIds.Add(courseId);
+                    }
+
+                    if (orderedInProgressIds.Count > 0)
+                    {
+                        IReadOnlyList<CourseEntry> inProgressEntries = await _entryRepository.GetByIdsAsync(
+                            orderedInProgressIds,
+                            ct);
+
+                        Dictionary<Guid, CourseEntry> byId = inProgressEntries.ToDictionary(e => e.CourseId);
+                        List<Guid> missingFromIndex = [];
+
+                        foreach (Guid courseId in orderedInProgressIds)
                         {
-                            progressPercentByCourse[courseId] = progressResult.Value.Percent;
+                            if (byId.TryGetValue(courseId, out CourseEntry? entry))
+                            {
+                                orderedInProgressEntries.Add(entry);
+                            }
+                            else
+                            {
+                                missingFromIndex.Add(courseId);
+                            }
+                        }
+
+                        if (missingFromIndex.Count > 0 && _courseContract is not null)
+                        {
+                            var summariesResult = _courseContract.GetCourseSummaries(missingFromIndex, currentUserId.Value);
+                            if (summariesResult.IsSuccess)
+                            {
+                                foreach (CourseSummaryDto s in summariesResult.Value)
+                                {
+                                    if (s.Visible)
+                                    {
+                                        fallbackSummaries[s.Id] = s;
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -96,6 +180,37 @@ public sealed class DiscoveryService : IDiscoveryContract
         List<CourseEntry> allEntries = [.. recentlyUpdatedEntries, .. recommendedEntries, .. orderedInProgressEntries];
         var (ownerNames, coverUrls) = await ResolveCardMetadataAsync(allEntries, ct);
 
+        if (_profileContract is not null && fallbackSummaries.Count > 0)
+        {
+            List<Guid> missingFallbackOwners = fallbackSummaries.Values
+                .Select(s => s.OwnerUserId)
+                .Where(id => id != Guid.Empty && !ownerNames.ContainsKey(id))
+                .Distinct()
+                .ToList();
+
+            if (missingFallbackOwners.Count > 0)
+            {
+                try
+                {
+                    var profileResult = await _profileContract.GetDisplayInfo(missingFallbackOwners, ct);
+                    if (profileResult.IsSuccess)
+                    {
+                        foreach (var p in profileResult.Value)
+                        {
+                            if (!string.IsNullOrWhiteSpace(p.DisplayName))
+                            {
+                                ownerNames[p.UserId] = p.DisplayName;
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to resolve fallback owner display names.");
+                }
+            }
+        }
+
         List<CourseCardDto> recentlyUpdated = recentlyUpdatedEntries
             .Select(e => MapToCard(e, ownerNames, coverUrls))
             .ToList();
@@ -104,13 +219,35 @@ public sealed class DiscoveryService : IDiscoveryContract
             .Select(e => MapToCard(e, ownerNames, coverUrls))
             .ToList();
 
-        List<CourseCardDto> inProgress = orderedInProgressEntries
-            .Select(e => MapToCard(
-                e,
-                ownerNames,
-                coverUrls,
-                progressPercentByCourse.TryGetValue(e.CourseId, out double pct) ? pct : null))
-            .ToList();
+        Dictionary<Guid, CourseEntry> orderedEntryMap = orderedInProgressEntries.ToDictionary(e => e.CourseId);
+        List<CourseCardDto> inProgress = [];
+        foreach (Guid courseId in orderedInProgressIds)
+        {
+            double? pct = progressPercentByCourse.TryGetValue(courseId, out double p) ? p : null;
+            if (orderedEntryMap.TryGetValue(courseId, out CourseEntry? entry))
+            {
+                inProgress.Add(MapToCard(entry, ownerNames, coverUrls, pct));
+            }
+            else if (fallbackSummaries.TryGetValue(courseId, out CourseSummaryDto? summary) && summary.Visible)
+            {
+                string ownerName = ownerNames.TryGetValue(summary.OwnerUserId, out string? resolvedName)
+                    ? resolvedName
+                    : "Tác giả";
+                inProgress.Add(new CourseCardDto(
+                    summary.Id,
+                    summary.Name ?? "Khóa học",
+                    summary.CoverUrl,
+                    new UserRefDto(summary.OwnerUserId, ownerName),
+                    summary.AccessMode,
+                    summary.Status,
+                    summary.Tags ?? [],
+                    0,
+                    null,
+                    0,
+                    0,
+                    pct));
+            }
+        }
 
         return new HomeSectionsDto(recentlyUpdated, recommended, inProgress);
     }

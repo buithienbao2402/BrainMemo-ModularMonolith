@@ -315,6 +315,42 @@ public sealed class CourseRepository(CourseDbContext dbContext) : ICourseReposit
         return new PagedResult<CourseEntity>(items, page, pageSize, totalCount);
     }
 
+    public async Task<PagedResult<CourseEntity>> ListProfileEnrolledCoursesPagedAsync(
+        Guid userId,
+        bool includeNonPublic,
+        int page,
+        int pageSize,
+        CancellationToken ct = default)
+    {
+        IQueryable<Guid> enrolledCourseIds = dbContext.Enrollments
+            .Where(e => e.UserId == userId && e.Status == Domain.Enums.EnrollmentStatus.Active)
+            .Select(e => e.CourseId);
+
+        IQueryable<CourseEntity> query = dbContext.Courses
+            .Include(c => c.Tags)
+            .Where(c => enrolledCourseIds.Contains(c.Id)
+                        && c.DeletedAt == null
+                        && c.HiddenAt == null);
+
+        if (!includeNonPublic)
+        {
+            query = query.Where(c =>
+                c.PublishStatus == Domain.Enums.CoursePublishStatus.Published
+                && c.AccessMode == CourseAccessMode.Public);
+        }
+
+        query = query.OrderByDescending(c => c.CreatedAt);
+
+        int totalCount = await query.CountAsync(ct).ConfigureAwait(false);
+        List<CourseEntity> items = await query
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return new PagedResult<CourseEntity>(items, page, pageSize, totalCount);
+    }
+
     public async Task<PagedResult<CourseEntity>> ListMyOwnedCoursesPagedAsync(
         Guid userId,
         int page,
