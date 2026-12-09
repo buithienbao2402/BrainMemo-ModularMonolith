@@ -180,6 +180,8 @@ export function ChapterEditorPage() {
   const [configuringQuizBlockId, setConfiguringQuizBlockId] = useState<string | null>(null);
   const [savedBlockIds, setSavedBlockIds] = useState<Set<string>>(new Set());
   const questionSaversRef = useRef<Map<string, () => Promise<string | null>>>(new Map());
+  const isDirtyRef = useRef(false);
+  const hydratedChapterIdRef = useRef<string | null>(null);
 
   const handleRegisterQuestionSaver = useCallback(
     (blockId: string, saver: (() => Promise<string | null>) | null) => {
@@ -232,9 +234,18 @@ export function ChapterEditorPage() {
     return currentBlocks;
   }, []);
 
+  useEffect(() => {
+    isDirtyRef.current = isDirty;
+  }, [isDirty]);
+
   // Populate draft data in edit mode
   useEffect(() => {
     if (!isNewMode && chapter) {
+      const sameChapter = hydratedChapterIdRef.current === (chapter.id ?? null);
+      if (sameChapter && isDirtyRef.current) {
+        return;
+      }
+      hydratedChapterIdRef.current = chapter.id ?? null;
       const initTitle = chapter.title || '';
       setTitle(initTitle);
       const mode = ((chapter as any)?.accessMode as any) || 'PUBLIC';
@@ -1763,6 +1774,7 @@ export function ChapterEditorPage() {
             setFocusedBlockId(newBlocks[0].id);
           }
           setIsDirty(true);
+          isDirtyRef.current = true;
           pushToast({
             title: `Đã chèn ${questions.length} câu hỏi vào chương`,
             tone: 'success',
@@ -1788,13 +1800,11 @@ export function ChapterEditorPage() {
           setBlocks(ensureTrailingEmptyTextBlock(next));
           setFocusedBlockId(newId);
           setIsDirty(true);
+          isDirtyRef.current = true;
           pushToast({
             title: `Đã chèn ${cards.length} thẻ Flashcard vào chương`,
             tone: 'success',
           });
-        }}
-        onSuccess={() => {
-          refetch();
         }}
       />
     </div>
