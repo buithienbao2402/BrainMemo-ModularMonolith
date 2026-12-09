@@ -9,4 +9,5 @@ public sealed record ListProfileCoursesQuery(
     Guid UserId,
     Guid? ViewerUserId,
     int Page = 1,
-    int PageSize = 12) : IQuery<PagedResult<CourseCardDto>>;
+    int PageSize = 12,
+    string? Relation = null) : IQuery<PagedResult<CourseCardDto>>;
