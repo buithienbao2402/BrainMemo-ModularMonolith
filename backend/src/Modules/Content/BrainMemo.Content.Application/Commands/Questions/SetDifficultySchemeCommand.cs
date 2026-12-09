@@ -1,5 +1,6 @@
 using BrainMemo.BuildingBlocks.Abstractions.Cqrs;
 using BrainMemo.Content.Application.Abstractions;
+using BrainMemo.Content.Application.Common;
 using BrainMemo.Content.Domain.Entities;
 using BrainMemo.Content.Domain.Enums;
 using BrainMemo.Course.Contracts;
@@ -38,7 +39,7 @@ public sealed class SetDifficultySchemeCommandHandler(
         DifficultyScheme? scheme = null;
         if (!string.IsNullOrWhiteSpace(request.DifficultyScheme))
         {
-            if (!Enum.TryParse<DifficultyScheme>(request.DifficultyScheme, true, out var parsedScheme))
+            if (!QuestionEnumMapper.TryParseDifficultyScheme(request.DifficultyScheme, out var parsedScheme))
             {
                 return Result.Failure(new Error("INVALID_ARGUMENT", $"Thang độ khó '{request.DifficultyScheme}' không hợp lệ."));
             }

@@ -169,6 +169,31 @@ public sealed class QuestionsController(ISender sender) : ControllerBase
     }
 
     [Authorize]
+    [HttpDelete("questions/{questionId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeleteQuestion(
+        [FromRoute] Guid courseId,
+        [FromRoute] Guid questionId,
+        CancellationToken ct)
+    {
+        if (!TryGetCurrentUserId(out Guid userId))
+        {
+            return Unauthorized(Error.Unauthenticated("Phiên đăng nhập không hợp lệ."));
+        }
+
+        DeleteQuestionCommand command = new(courseId, questionId, userId);
+        Result result = await sender.Send(command, ct).ConfigureAwait(false);
+
+        return result.IsSuccess
+            ? NoContent()
+            : ProblemFromError(result.Error);
+    }
+
+    [Authorize]
     [HttpPut("questions/{questionId:guid}/status")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -292,6 +317,7 @@ public sealed class QuestionsController(ISender sender) : ControllerBase
             "FORBIDDEN" => StatusCodes.Status403Forbidden,
             "UNAUTHENTICATED" => StatusCodes.Status401Unauthorized,
             "INVALID_STATE" => StatusCodes.Status422UnprocessableEntity,
+            "QUESTION_IN_USE" => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest
         };
 

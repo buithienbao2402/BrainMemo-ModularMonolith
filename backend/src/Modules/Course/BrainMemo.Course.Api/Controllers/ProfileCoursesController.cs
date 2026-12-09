@@ -20,13 +20,14 @@ public sealed class ProfileCoursesController(ISender sender) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> ListProfileCourses(
         [FromRoute] Guid userId,
+        [FromQuery] string? relation = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 12,
         CancellationToken ct = default)
     {
         Guid? viewerUserId = TryGetCurrentUserId(out Guid uid) ? uid : null;
 
-        ListProfileCoursesQuery query = new(userId, viewerUserId, page, pageSize);
+        ListProfileCoursesQuery query = new(userId, viewerUserId, page, pageSize, relation);
         Result<PagedResult<CourseCardDto>> result = await sender.Send(query, ct).ConfigureAwait(false);
 
         return result.IsSuccess

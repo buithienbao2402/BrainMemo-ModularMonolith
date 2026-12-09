@@ -1,7 +1,9 @@
 import { cn } from '@/shared/lib/utils';
+import { SCALE_1_5_LEVELS, type ScaleLevelItem } from './bloomScales';
 
 export interface BloomBadgeProps {
   levelCode?: string | null;
+  customLevels?: ScaleLevelItem[];
   className?: string;
 }
 
@@ -69,10 +71,44 @@ export const BLOOM_LEVEL_CONFIG: Record<
 };
 
 export function getBloomConfig(
-  codeOrLevel?: string | null
-): { code: string; labelVi: string; labelEn: string; textColor: string; borderColor: string; bgColor: string } {
+  codeOrLevel?: string | null,
+  customLevels?: ScaleLevelItem[]
+): { code: string; labelVi: string; labelEn: string; textColor: string; borderColor: string; bgColor: string; customBadgeClass?: string } {
   if (!codeOrLevel) return FALLBACK_CONFIG;
   const upper = codeOrLevel.toUpperCase();
+
+  if (customLevels && customLevels.length > 0) {
+    const matchedCustom = customLevels.find(
+      (l) => l.code.toUpperCase() === upper || l.levelLabel.toUpperCase() === upper
+    );
+    if (matchedCustom) {
+      return {
+        code: matchedCustom.levelLabel,
+        labelVi: matchedCustom.labelVi,
+        labelEn: matchedCustom.labelEn,
+        textColor: matchedCustom.colorClass,
+        borderColor: 'border-border',
+        bgColor: 'bg-muted/40',
+        customBadgeClass: matchedCustom.badgeClass,
+      };
+    }
+  }
+
+  const matchedScale15 = SCALE_1_5_LEVELS.find(
+    (l) => l.code.toUpperCase() === upper || l.labelVi.toUpperCase() === upper
+  );
+  if (matchedScale15) {
+    return {
+      code: matchedScale15.levelLabel,
+      labelVi: matchedScale15.labelVi,
+      labelEn: matchedScale15.labelEn,
+      textColor: matchedScale15.colorClass,
+      borderColor: 'border-border',
+      bgColor: 'bg-muted/40',
+      customBadgeClass: matchedScale15.badgeClass,
+    };
+  }
+
   if (BLOOM_LEVEL_CONFIG[upper]) return BLOOM_LEVEL_CONFIG[upper]!;
 
   // Try matching C1-C6
@@ -83,25 +119,34 @@ export function getBloomConfig(
   if (upper === 'C5' || upper.includes('ĐÁNH GIÁ')) return BLOOM_LEVEL_CONFIG.EVALUATE!;
   if (upper === 'C6' || upper.includes('SÁNG TẠO')) return BLOOM_LEVEL_CONFIG.CREATE!;
 
-  return FALLBACK_CONFIG;
+  return {
+    code: codeOrLevel,
+    labelVi: '',
+    labelEn: '',
+    textColor: 'text-foreground',
+    borderColor: 'border-border',
+    bgColor: 'bg-muted/40',
+  };
 }
 
-export function BloomBadge({ levelCode, className }: BloomBadgeProps) {
-  const cfg = getBloomConfig(levelCode);
+export function BloomBadge({ levelCode, customLevels, className }: BloomBadgeProps) {
+  const cfg = getBloomConfig(levelCode, customLevels);
 
   return (
     <span
       className={cn(
         'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border select-none transition-colors',
-        cfg.bgColor,
-        cfg.borderColor,
-        cfg.textColor,
+        cfg.customBadgeClass ?? `${cfg.bgColor} ${cfg.borderColor} ${cfg.textColor}`,
         className
       )}
     >
       <span className="font-semibold">{cfg.code}</span>
-      <span>-</span>
-      <span>{cfg.labelVi}</span>
+      {cfg.labelVi && (
+        <>
+          <span>-</span>
+          <span>{cfg.labelVi}</span>
+        </>
+      )}
     </span>
   );
 }

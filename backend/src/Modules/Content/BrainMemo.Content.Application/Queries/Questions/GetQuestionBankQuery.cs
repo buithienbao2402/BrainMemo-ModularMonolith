@@ -1,5 +1,6 @@
 using BrainMemo.BuildingBlocks.Abstractions.Cqrs;
 using BrainMemo.Content.Application.Abstractions;
+using BrainMemo.Content.Application.Common;
 using BrainMemo.Content.Application.DTOs;
 using BrainMemo.Course.Contracts;
 using BrainMemo.Course.Contracts.Dtos;
@@ -34,6 +35,6 @@ public sealed class GetQuestionBankQueryHandler(
         }
 
         var bank = await contentRepository.GetQuestionBankByCourseIdAsync(request.CourseId, cancellationToken);
-        return Result.Success(new QuestionBankDto(bank?.DifficultyScheme?.ToString()));
+        return Result.Success(new QuestionBankDto(bank?.DifficultyScheme?.ToApiString()));
     }
 }

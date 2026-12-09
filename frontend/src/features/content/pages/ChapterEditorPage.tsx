@@ -42,9 +42,11 @@ import {
   normalizeBlockType,
   type BlockDto,
   type BlockType,
+  type QuizConfig,
   type ResourceDto,
 } from '../api/contentApi';
 import { NotionBlockRow } from '../components/NotionBlockRow';
+import { QuizConfigScreen } from '../components/QuizConfigScreen';
 import { SlashCommandMenu, type SlashCommandItem } from '../components/SlashCommandMenu';
 import { FloatingTextFormatToolbar } from '../components/FloatingTextFormatToolbar';
 import { ResourceDrawer } from '../components/ResourceDrawer';
@@ -172,6 +174,25 @@ export function ChapterEditorPage() {
 
   // AI Generate Modal
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
+  const [aiDefaultTab, setAiDefaultTab] = useState<'QUIZ' | 'FLASHCARD'>('FLASHCARD');
+
+  // Quiz Configuration Screen state
+  const [configuringQuizBlockId, setConfiguringQuizBlockId] = useState<string | null>(null);
+  const [savedBlockIds, setSavedBlockIds] = useState<Set<string>>(new Set());
+  const questionSaversRef = useRef<Map<string, () => Promise<string | null>>>(new Map());
+  const isDirtyRef = useRef(false);
+  const hydratedChapterIdRef = useRef<string | null>(null);
+
+  const handleRegisterQuestionSaver = useCallback(
+    (blockId: string, saver: (() => Promise<string | null>) | null) => {
+      if (saver) {
+        questionSaversRef.current.set(blockId, saver);
+      } else {
+        questionSaversRef.current.delete(blockId);
+      }
+    },
+    []
+  );
 
   // Chapter Draft Query (for edit mode)
   const {
@@ -213,9 +234,18 @@ export function ChapterEditorPage() {
     return currentBlocks;
   }, []);
 
+  useEffect(() => {
+    isDirtyRef.current = isDirty;
+  }, [isDirty]);
+
   // Populate draft data in edit mode
   useEffect(() => {
     if (!isNewMode && chapter) {
+      const sameChapter = hydratedChapterIdRef.current === (chapter.id ?? null);
+      if (sameChapter && isDirtyRef.current) {
+        return;
+      }
+      hydratedChapterIdRef.current = chapter.id ?? null;
       const initTitle = chapter.title || '';
       setTitle(initTitle);
       const mode = ((chapter as any)?.accessMode as any) || 'PUBLIC';
@@ -234,6 +264,7 @@ export function ChapterEditorPage() {
       }
       const guaranteed = ensureTrailingEmptyTextBlock(loadedBlocks);
       setBlocks(guaranteed);
+      setSavedBlockIds(new Set(loadedBlocks.map((b) => b.id)));
       setIsDirty(false);
       undoStackRef.current = [{ title: initTitle, blocks: JSON.parse(JSON.stringify(guaranteed)) }];
       redoStackRef.current = [];
@@ -573,6 +604,21 @@ export function ChapterEditorPage() {
     }
   };
 
+  const createDefaultQuizConfig = (): QuizConfig => ({
+    openAt: null,
+    closeAt: null,
+    timeLimitMinutes: 45,
+    maxAttempts: 2,
+    passScore: 70,
+    resultDisplay: 'AFTER_SUBMIT',
+    shuffleQuestions: true,
+    shuffleOptions: true,
+    allowReview: true,
+    questions: [],
+    randomRules: [],
+    prerequisites: [],
+  });
+
   // Block management
   const handleAddBlockBelow = (targetIndex: number, type: BlockType = 'RICH_TEXT') => {
     pushUndoSnapshot(title, blocks);
@@ -581,7 +627,14 @@ export function ChapterEditorPage() {
       id: newId,
       blockType: type,
       position: targetIndex + 2,
-      title: null,
+      title:
+        type === 'QUIZ'
+          ? 'Bài kiểm tra mới'
+          : type === 'ASSIGNMENT'
+            ? 'Bài tập thực hành'
+            : type === 'QUESTION'
+              ? 'Câu hỏi thực hành'
+              : null,
       body:
         type === 'RICH_TEXT'
           ? JSON.stringify(createEmptyRichDocJson())
@@ -591,6 +644,11 @@ export function ChapterEditorPage() {
       resourceId: null,
       questionId: null,
       flashcards: type === 'FLASHCARD' ? [{ front: '', back: '' }] : undefined,
+      assignmentConfig:
+        type === 'ASSIGNMENT'
+          ? { dueAt: null, maxPoints: 10, maxFileSizeBytes: 20 * 1024 * 1024 }
+          : undefined,
+      quizConfig: type === 'QUIZ' ? createDefaultQuizConfig() : undefined,
       aiReviewStatus: 'NOT_APPLICABLE',
     };
 
@@ -741,7 +799,14 @@ export function ChapterEditorPage() {
           id: b.id,
           blockType: targetType,
           position: b.position,
-          title: null,
+          title:
+            targetType === 'QUIZ'
+              ? 'Bài kiểm tra mới'
+              : targetType === 'ASSIGNMENT'
+                ? 'Bài tập thực hành'
+                : targetType === 'QUESTION'
+                  ? 'Câu hỏi thực hành'
+                  : null,
           body:
             targetType === 'RICH_TEXT'
               ? JSON.stringify(createEmptyRichDocJson())
@@ -751,6 +816,11 @@ export function ChapterEditorPage() {
           resourceId: null,
           questionId: null,
           flashcards: targetType === 'FLASHCARD' ? [{ front: '', back: '' }] : undefined,
+          assignmentConfig:
+            targetType === 'ASSIGNMENT'
+              ? { dueAt: null, maxPoints: 10, maxFileSizeBytes: 20 * 1024 * 1024 }
+              : undefined,
+          quizConfig: targetType === 'QUIZ' ? createDefaultQuizConfig() : undefined,
           aiReviewStatus: 'NOT_APPLICABLE',
         };
       })
@@ -928,7 +998,12 @@ export function ChapterEditorPage() {
   };
 
   // Save Draft (Chỉ lưu khi click nút "Lưu nháp")
-  const handleSaveDraft = async (): Promise<string | null> => {
+  const handleSaveDraft = async (overrideBlockUpdates?: {
+    blockId: string;
+    title: string | null;
+    body: string | null;
+    quizConfig: QuizConfig;
+  }): Promise<string | null> => {
     if (!title.trim()) {
       pushToast({
         title: 'Vui lòng nhập tên chương',
@@ -949,7 +1024,49 @@ export function ChapterEditorPage() {
         }
       });
 
-      const normalizedBlocks = blocks.map((b) => {
+      const effectiveBlocks = overrideBlockUpdates
+        ? blocks.map((b) =>
+            b.id === overrideBlockUpdates.blockId
+              ? {
+                  ...b,
+                  title: overrideBlockUpdates.title,
+                  body: overrideBlockUpdates.body,
+                  quizConfig: overrideBlockUpdates.quizConfig,
+                }
+              : b
+          )
+        : blocks;
+
+      // Tự động lưu các khối câu hỏi đang soạn inline trước khi lưu bản nháp chương
+      const syncedBlocks: BlockDto[] = [];
+      let didSyncQuestionId = false;
+      for (const b of effectiveBlocks) {
+        if (b.blockType === 'QUESTION') {
+          const saver = questionSaversRef.current.get(b.id);
+          if (saver) {
+            let savedQId: string | null = null;
+            try {
+              savedQId = await saver();
+            } catch {
+              return null;
+            }
+            if (savedQId) {
+              if (savedQId !== b.questionId) {
+                didSyncQuestionId = true;
+              }
+              syncedBlocks.push({ ...b, questionId: savedQId });
+              continue;
+            }
+          }
+        }
+        syncedBlocks.push(b);
+      }
+
+      if (didSyncQuestionId) {
+        setBlocks(syncedBlocks);
+      }
+
+      const normalizedBlocks = syncedBlocks.map((b) => {
         if (b.blockType === 'RICH_TEXT') {
           const liveHtml = domContentByBlockId.get(b.id);
           const bodyStr = liveHtml !== undefined ? liveHtml : (b.body || '');
@@ -1005,6 +1122,7 @@ export function ChapterEditorPage() {
             tone: 'success',
           });
 
+          setSavedBlockIds(new Set(normalizedBlocks.map((b) => b.id)));
           setIsDirty(false);
           navigate(`/courses/${courseId}/manage/content/${created.id}`, { replace: true });
           return created.id;
@@ -1023,6 +1141,7 @@ export function ChapterEditorPage() {
         });
 
         setBaseVersionNo(updated.lastVersionNo || baseVersionNo + 1);
+        setSavedBlockIds(new Set(normalizedBlocks.map((b) => b.id)));
         setIsDirty(false);
 
         // Update local query cache to reflect Draft state & unpublished changes
@@ -1178,6 +1297,39 @@ export function ChapterEditorPage() {
   const isCourseOnlyMe =
     (course as any)?.accessMode === 'ONLY_ME' || (course as any)?.visibility === 'ONLY_ME';
 
+  const configuringQuizBlock = configuringQuizBlockId
+    ? blocks.find((b) => b.id === configuringQuizBlockId && normalizeBlockType(b.blockType) === 'QUIZ')
+    : null;
+
+  if (configuringQuizBlock) {
+    return (
+      <QuizConfigScreen
+        courseId={courseId}
+        chapterId={isNewMode ? undefined : chapterId}
+        blockId={configuringQuizBlock.id}
+        initialTitle={configuringQuizBlock.title}
+        initialBody={configuringQuizBlock.body}
+        initialConfig={configuringQuizBlock.quizConfig}
+        currentChapterBlocks={blocks}
+        isBlockSavedInDb={!isNewMode && savedBlockIds.has(configuringQuizBlock.id)}
+        isSavingChapter={isSaving || isCreating}
+        onBackToEditor={() => setConfiguringQuizBlockId(null)}
+        onApplyToBlock={(updates) => {
+          handleUpdateBlock({
+            ...configuringQuizBlock,
+            title: updates.title ?? configuringQuizBlock.title,
+            body: updates.body ?? configuringQuizBlock.body,
+            quizConfig: updates.quizConfig,
+          });
+        }}
+        onPersistChapter={async (overrideUpdates) => {
+          const savedId = await handleSaveDraft(overrideUpdates);
+          return Boolean(savedId);
+        }}
+      />
+    );
+  }
+
   return (
     <div
       onMouseDown={handleCanvasMouseDown}
@@ -1228,19 +1380,21 @@ export function ChapterEditorPage() {
 
           {/* Right: Actions */}
           <div className="flex items-center gap-2 shrink-0">
-            {/* Lưu nháp (Chỉ lưu khi click) */}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleSaveDraft}
-              disabled={isSaving || isCreating}
-              className="text-xs h-8 px-3.5 font-medium border-border/80 hover:bg-muted"
-            >
-              {isSaving || isCreating ? 'Đang lưu...' : 'Lưu nháp'}
-            </Button>
+            {/* Lưu nháp (Chỉ hiện khi chương chưa xuất bản) */}
+            {!(chapter?.status === 'PUBLISHED' && !isNewMode) && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleSaveDraft()}
+                disabled={isSaving || isCreating}
+                className="text-xs h-8 px-3.5 font-medium border-border/80 hover:bg-muted"
+              >
+                {isSaving || isCreating ? 'Đang lưu...' : 'Lưu nháp'}
+              </Button>
+            )}
 
-            {/* Đăng tải */}
+            {/* Đăng tải / Lưu lại (khi đã xuất bản) */}
             <Button
               type="button"
               size="sm"
@@ -1248,7 +1402,13 @@ export function ChapterEditorPage() {
               disabled={isPublishing || isSaving || isCreating}
               className="bg-[#ff7a1a] hover:bg-[#ff7a1a]/90 text-[#3b1700] text-xs h-8 px-4 font-bold rounded-lg shadow-xs"
             >
-              {isPublishing ? 'Đang đăng...' : 'Đăng tải'}
+              {chapter?.status === 'PUBLISHED' && !isNewMode
+                ? isPublishing || isSaving
+                  ? 'Đang lưu...'
+                  : 'Lưu lại'
+                : isPublishing
+                  ? 'Đang đăng...'
+                  : 'Đăng tải'}
             </Button>
 
             {/* Menu 3 chấm (CHỈ GIỮ 3 MỤC: Chế độ truy cập, Lịch sử phiên bản, Xóa chương) */}
@@ -1381,6 +1541,19 @@ export function ChapterEditorPage() {
                 setPickerTargetBlockId(blockId);
                 setIsResourceDrawerOpen(true);
               }}
+              onOpenQuizConfig={(blockId: string) => setConfiguringQuizBlockId(blockId)}
+              onOpenAiFlashcard={() => {
+                setAiDefaultTab('FLASHCARD');
+                setIsAiModalOpen(true);
+              }}
+              onOpenAiQuestion={() => {
+                setAiDefaultTab('QUIZ');
+                setIsAiModalOpen(true);
+              }}
+              onAddQuestionBelow={() => handleAddBlockBelow(index, 'QUESTION')}
+              onRegisterQuestionSaver={handleRegisterQuestionSaver}
+              isBlockSavedInDb={!isNewMode && savedBlockIds.has(block.id)}
+              onSaveChapterFirst={async () => Boolean(await handleSaveDraft())}
               onSelectionChange={(coords, blockId) => {
                 // Không hiển thị floating format bar nếu đang chọn nhiều block
                 if (coords && selectedBlockIds.size <= 1) {
@@ -1571,11 +1744,67 @@ export function ChapterEditorPage() {
         isOpen={isAiModalOpen}
         onClose={() => setIsAiModalOpen(false)}
         courseId={courseId}
+        chapters={(allChapters || [])
+          .filter((c): c is typeof c & { id: string } => Boolean(c.id))
+          .map((c) => ({
+            id: c.id,
+            title: c.title || 'Chương chưa đặt tên',
+            status: c.status,
+            accessMode: c.accessMode,
+          }))}
         currentChapterId={chapterId}
-        defaultTab="FLASHCARD"
-        onSuccess={() => {
-          setIsAiModalOpen(false);
-          refetch();
+        defaultTab={aiDefaultTab}
+        onInsertQuestions={(questions) => {
+          pushUndoSnapshot(title, blocks);
+          const newBlocks: BlockDto[] = questions.map((q, idx) => ({
+            id: generateBlockId(),
+            blockType: 'QUESTION',
+            position: blocks.length + idx + 1,
+            title: q.stem.slice(0, 80),
+            body: null,
+            resourceId: null,
+            questionId: q.questionId || null,
+            aiReviewStatus: 'NOT_APPLICABLE',
+          }));
+          const insertIdx = Math.max(0, blocks.length - 1);
+          const next = [...blocks];
+          next.splice(insertIdx, 0, ...newBlocks);
+          setBlocks(ensureTrailingEmptyTextBlock(next));
+          if (newBlocks[0]) {
+            setFocusedBlockId(newBlocks[0].id);
+          }
+          setIsDirty(true);
+          isDirtyRef.current = true;
+          pushToast({
+            title: `Đã chèn ${questions.length} câu hỏi vào chương`,
+            tone: 'success',
+          });
+        }}
+        onInsertFlashcards={(cards) => {
+          pushUndoSnapshot(title, blocks);
+          const newId = generateBlockId();
+          const newBlock: BlockDto = {
+            id: newId,
+            blockType: 'FLASHCARD',
+            position: blocks.length + 1,
+            title: 'Bộ thẻ nhớ từ AI',
+            body: null,
+            resourceId: null,
+            questionId: null,
+            flashcards: cards.map((c) => ({ front: c.front, back: c.back })),
+            aiReviewStatus: 'NOT_APPLICABLE',
+          };
+          const insertIdx = Math.max(0, blocks.length - 1);
+          const next = [...blocks];
+          next.splice(insertIdx, 0, newBlock);
+          setBlocks(ensureTrailingEmptyTextBlock(next));
+          setFocusedBlockId(newId);
+          setIsDirty(true);
+          isDirtyRef.current = true;
+          pushToast({
+            title: `Đã chèn ${cards.length} thẻ Flashcard vào chương`,
+            tone: 'success',
+          });
         }}
       />
     </div>

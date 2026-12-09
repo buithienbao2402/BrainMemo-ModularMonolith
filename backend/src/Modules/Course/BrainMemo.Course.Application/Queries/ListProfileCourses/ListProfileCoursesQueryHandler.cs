@@ -26,10 +26,11 @@ public sealed class ListProfileCoursesQueryHandler(
         int pageSize = request.PageSize <= 0 ? 12 : Math.Min(request.PageSize, 50);
 
         bool isOwner = request.ViewerUserId.HasValue && request.ViewerUserId.Value == request.UserId;
+        bool isEnrolled = string.Equals(request.Relation, "ENROLLED", StringComparison.OrdinalIgnoreCase);
 
         // Check user's profile privacy setting: showCourseList
-        string ownerDisplayName = "User";
-        string? ownerAvatarUrl = null;
+        string profileDisplayName = "User";
+        string? profileAvatarUrl = null;
 
         if (profileContract != null)
         {
@@ -47,14 +48,23 @@ public sealed class ListProfileCoursesQueryHandler(
 
             if (!string.IsNullOrWhiteSpace(profileResult.Value.DisplayName))
             {
-                ownerDisplayName = profileResult.Value.DisplayName;
-                ownerAvatarUrl = profileResult.Value.AvatarUrl;
+                profileDisplayName = profileResult.Value.DisplayName;
+                profileAvatarUrl = profileResult.Value.AvatarUrl;
             }
         }
 
-        PagedResult<CourseEntity> pagedCourses = await courseRepository
-            .ListProfileCoursesPagedAsync(request.UserId, page, pageSize, cancellationToken)
-            .ConfigureAwait(false);
+        PagedResult<CourseEntity> pagedCourses = isEnrolled
+            ? await courseRepository
+                .ListProfileEnrolledCoursesPagedAsync(request.UserId, includeNonPublic: isOwner, page, pageSize, cancellationToken)
+                .ConfigureAwait(false)
+            : await courseRepository
+                .ListProfileCoursesPagedAsync(request.UserId, page, pageSize, cancellationToken)
+                .ConfigureAwait(false);
+
+        Dictionary<Guid, (string DisplayName, string? AvatarUrl)> ownerCache = new()
+        {
+            [request.UserId] = (profileDisplayName, profileAvatarUrl),
+        };
 
         List<CourseCardDto> cards = [];
 
@@ -64,6 +74,29 @@ public sealed class ListProfileCoursesQueryHandler(
             if (!isOwner && (c.AccessMode != CourseAccessMode.Public || c.IsHidden || c.IsDeleted))
             {
                 continue;
+            }
+
+            string ownerDisplayName = profileDisplayName;
+            string? ownerAvatarUrl = profileAvatarUrl;
+            if (ownerCache.TryGetValue(c.OwnerUserId, out var cachedOwner))
+            {
+                ownerDisplayName = cachedOwner.DisplayName;
+                ownerAvatarUrl = cachedOwner.AvatarUrl;
+            }
+            else if (profileContract != null)
+            {
+                Result<PublicProfileDto> ownerProfile = await profileContract.GetPublicProfile(c.OwnerUserId, cancellationToken).ConfigureAwait(false);
+                if (ownerProfile.IsSuccess && !string.IsNullOrWhiteSpace(ownerProfile.Value.DisplayName))
+                {
+                    ownerDisplayName = ownerProfile.Value.DisplayName;
+                    ownerAvatarUrl = ownerProfile.Value.AvatarUrl;
+                }
+                else
+                {
+                    ownerDisplayName = "User";
+                    ownerAvatarUrl = null;
+                }
+                ownerCache[c.OwnerUserId] = (ownerDisplayName, ownerAvatarUrl);
             }
 
             string? coverUrl = null;

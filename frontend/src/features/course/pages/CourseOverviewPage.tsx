@@ -31,10 +31,14 @@ import {
 } from '@/shared/ui';
 import {
   useCourseOverviewQuery,
+  useEnrollmentsQuery,
   useApproveEnrollmentRequestMutation,
   useRejectEnrollmentRequestMutation,
   type EnrollmentRequestItem,
 } from '../api/courseApi';
+import { useGradingQueue } from '@/features/assessment/api/assessmentApi';
+import { useCourseReports } from '@/features/moderation/api/moderationApi';
+import type { ReportDto } from '@/features/moderation/types';
 import { CoursePublishStatusBanner } from '../components/CoursePublishStatusBanner';
 import { CourseManageSubNav } from '../components/CourseManageSubNav';
 import defaultCourseCover from '@/assets/courses';
@@ -45,11 +49,15 @@ export function CourseOverviewPage() {
   const { pushToast } = useToast();
 
   const [timeRange, setTimeRange] = useState<'THIS_WEEK' | 'THIS_MONTH' | 'ALL_TIME'>('ALL_TIME');
-  const [showEmptySubmissions, setShowEmptySubmissions] = useState(false);
-  const [showEmptyRequests, setShowEmptyRequests] = useState(false);
   const [isDescExpanded, setIsDescExpanded] = useState(false);
 
   const { data, isLoading, isError, error, refetch } = useCourseOverviewQuery(courseId, timeRange);
+  const { data: gradingQueue = [] } = useGradingQueue(courseId);
+  const { data: pendingEnrollmentsData, refetch: refetchPendingEnrollments } = useEnrollmentsQuery(
+    courseId,
+    { status: 'PENDING_APPROVAL' }
+  );
+  const { data: courseReportsData = [] } = useCourseReports(courseId);
   const { mutateAsync: approveRequest } = useApproveEnrollmentRequestMutation(courseId);
   const { mutateAsync: rejectRequest } = useRejectEnrollmentRequestMutation(courseId);
 
@@ -58,18 +66,87 @@ export function CourseOverviewPage() {
   const course = data?.course;
   const stats = data?.stats;
   const ranking = data?.ranking;
-  const pendingSubmissions = showEmptySubmissions ? [] : (data?.pendingSubmissions || []);
-  const pendingRequests = showEmptyRequests
-    ? []
-    : localRequests !== null
-    ? localRequests
-    : data?.pendingRequests || [];
-  const reports = data?.reports || [];
+  const gradingItems = Array.isArray(gradingQueue) ? gradingQueue : [];
+  const pendingSubmissions =
+    data?.pendingSubmissions && data.pendingSubmissions.length > 0
+      ? data.pendingSubmissions
+      : gradingItems.map((item) => ({
+          id: item.sourceId,
+          studentName: item.learner.displayName,
+          studentInitials: item.learner.displayName
+            .split(' ')
+            .filter(Boolean)
+            .slice(-2)
+            .map((w) => w[0]?.toUpperCase() ?? '')
+            .join('') || 'HV',
+          avatarBgColor: 'bg-primary',
+          assignmentTitle: item.blockTitle,
+          timeAgo: item.submittedAt
+            ? new Date(item.submittedAt).toLocaleDateString('vi-VN')
+            : 'Vừa nộp',
+        }));
+
+  const realPendingRequests: EnrollmentRequestItem[] = (pendingEnrollmentsData?.items ?? []).map(
+    (item) => {
+      const userObj = item.user as { displayName?: string; email?: string } | undefined;
+      const name = userObj?.displayName || userObj?.email || 'Học viên';
+      return {
+        id: (item as any).requestId || item.id || '',
+        studentName: name,
+        studentInitials:
+          name
+            .split(' ')
+            .filter(Boolean)
+            .slice(-2)
+            .map((w: string) => w[0]?.toUpperCase() ?? '')
+            .join('') || 'HV',
+        studentRoleOrSchool: userObj?.email || 'Yêu cầu tham gia khóa học',
+        timeAgo: item.statusChangedAt
+          ? new Date(item.statusChangedAt).toLocaleDateString('vi-VN')
+          : 'Vừa gửi',
+      };
+    }
+  );
+
+  const pendingRequests =
+    localRequests !== null
+      ? localRequests
+      : data?.pendingRequests && data.pendingRequests.length > 0
+        ? data.pendingRequests
+        : realPendingRequests;
+
+  const courseReportItems: ReportDto[] = Array.isArray(courseReportsData)
+    ? courseReportsData
+    : Array.isArray((courseReportsData as { items?: ReportDto[] } | undefined)?.items)
+      ? ((courseReportsData as { items?: ReportDto[] }).items ?? [])
+      : [];
+
+  const reports =
+    data?.reports && data.reports.length > 0
+      ? data.reports
+      : courseReportItems.map((r) => ({
+          id: r.id,
+          targetType: r.targetType,
+          excerpt: r.description || r.reason,
+          reason: r.reason,
+          reportedDate: r.createdAt
+            ? new Date(r.createdAt).toLocaleDateString('vi-VN')
+            : '-',
+          status:
+            r.status === 'PENDING'
+              ? 'Chờ xử lý'
+              : r.status === 'RESOLVED_ACCEPTED'
+                ? 'Đã chấp nhận'
+                : 'Đã từ chối',
+        }));
 
   const handleApprove = async (req: EnrollmentRequestItem) => {
     try {
       await approveRequest(req.id);
-      setLocalRequests((prev) => (prev ?? (data?.pendingRequests || [])).filter((r) => r.id !== req.id));
+      setLocalRequests((prev) =>
+        (prev ?? pendingRequests).filter((r) => r.id !== req.id)
+      );
+      refetchPendingEnrollments();
       pushToast({
         title: 'Đã duyệt yêu cầu tham gia',
         description: `Học viên "${req.studentName}" đã được cấp quyền vào khóa học.`,
@@ -87,7 +164,10 @@ export function CourseOverviewPage() {
   const handleReject = async (req: EnrollmentRequestItem) => {
     try {
       await rejectRequest(req.id);
-      setLocalRequests((prev) => (prev ?? (data?.pendingRequests || [])).filter((r) => r.id !== req.id));
+      setLocalRequests((prev) =>
+        (prev ?? pendingRequests).filter((r) => r.id !== req.id)
+      );
+      refetchPendingEnrollments();
       pushToast({
         title: 'Đã từ chối yêu cầu',
         description: `Đã từ chối yêu cầu tham gia của "${req.studentName}".`,
@@ -245,17 +325,26 @@ export function CourseOverviewPage() {
 
               {/* Description */}
               <div className="pt-2 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                <p className={isDescExpanded ? '' : 'line-clamp-2'}>
-                  {course.description ||
-                    'Khóa học cung cấp lộ trình từ nền tảng cú pháp đến tư duy lập trình chuyên sâu, tích hợp thuật toán Spaced Repetition (SRS) giúp người học ghi nhớ kiến thức vĩnh viễn.'}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setIsDescExpanded(!isDescExpanded)}
-                  className="mt-1 text-xs font-semibold text-primary hover:underline focus:outline-none"
-                >
-                  {isDescExpanded ? 'Thu gọn' : 'Xem thêm'}
-                </button>
+                {course.description?.trim() ? (
+                  <>
+                    <p className={isDescExpanded ? '' : 'line-clamp-2'}>
+                      {course.description}
+                    </p>
+                    {course.description.trim().length > 140 && (
+                      <button
+                        type="button"
+                        onClick={() => setIsDescExpanded(!isDescExpanded)}
+                        className="mt-1 text-xs font-semibold text-primary hover:underline focus:outline-none"
+                      >
+                        {isDescExpanded ? 'Thu gọn' : 'Xem thêm'}
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <p className="italic text-muted-foreground/70">
+                    Chưa có mô tả giới thiệu cho khóa học này.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -267,9 +356,9 @@ export function CourseOverviewPage() {
                   <span>Người tạo:</span>
                   <div className="flex items-center gap-1.5 font-medium text-foreground">
                     <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary/20 text-primary text-[10px] font-bold">
-                      {course.owner?.displayName?.[0]?.toUpperCase() || 'Q'}
+                      {course.owner?.displayName?.[0]?.toUpperCase() || 'T'}
                     </span>
-                    <span>{course.owner?.displayName || 'Quang Trần'}</span>
+                    <span>{course.owner?.displayName || 'Tác giả'}</span>
                   </div>
                 </div>
 
@@ -279,23 +368,24 @@ export function CourseOverviewPage() {
                   <span className="font-medium text-foreground">
                     {course.createdAt
                       ? new Date(course.createdAt).toLocaleDateString('vi-VN')
-                      : '15/08/2026'}
+                      : '-'}
                   </span>
                 </div>
 
                 {/* Updated At */}
                 <div className="flex items-center gap-1">
                   <span>Cập nhật:</span>
-                  <span className="font-semibold text-emerald-500">10 phút trước</span>
+                  <span className="font-semibold text-emerald-500">
+                    {course.updatedAt
+                      ? new Date(course.updatedAt).toLocaleDateString('vi-VN')
+                      : '-'}
+                  </span>
                 </div>
               </div>
 
               {/* Category Chips */}
               <div className="flex flex-wrap items-center gap-1.5">
-                {(course.tags && course.tags.length > 0
-                  ? course.tags
-                  : ['Python', 'Backend', 'Thuật toán', 'Tự động hóa']
-                ).map((tag, idx) => (
+                {(course.tags ?? []).map((tag, idx) => (
                   <span
                     key={idx}
                     className="rounded-md bg-muted px-2.5 py-1 text-[11px] font-medium text-muted-foreground border border-border/60"
@@ -319,12 +409,12 @@ export function CourseOverviewPage() {
                 <Users className="h-4 w-4" />
               </div>
               <span className="text-[11px] font-semibold text-emerald-500 bg-emerald-500/10 px-1.5 py-0.5 rounded">
-                +{stats?.activeLearnersChangeWeekly ?? 18} tuần này
+                +{stats?.activeLearnersChangeWeekly ?? 0} tuần này
               </span>
             </div>
             <div>
               <p className="font-serif text-2xl font-bold text-foreground">
-                {(stats?.activeLearners ?? 1240).toLocaleString('vi-VN')}
+                {(stats?.activeLearners ?? 0).toLocaleString('vi-VN')}
               </p>
               <p className="text-xs text-muted-foreground mt-0.5">Học viên đang học</p>
             </div>
@@ -347,7 +437,7 @@ export function CourseOverviewPage() {
                   />
                   <path
                     className="text-[#ff7a1a] stroke-current"
-                    strokeDasharray="25, 100"
+                    strokeDasharray={`${Math.min(100, Math.max(0, stats?.completionRatePercent ?? 0))}, 100`}
                     strokeWidth="3.5"
                     strokeLinecap="round"
                     fill="none"
@@ -358,14 +448,14 @@ export function CourseOverviewPage() {
             </div>
             <div>
               <p className="font-serif text-2xl font-bold text-foreground flex items-baseline gap-1">
-                <span>{stats?.completedLearners ?? 310}</span>
+                <span>{stats?.completedLearners ?? 0}</span>
                 <span className="font-sans text-sm font-semibold text-primary">
-                  · {stats?.completionRatePercent ?? 25}%
+                  · {stats?.completionRatePercent ?? 0}%
                 </span>
               </p>
               <div className="flex items-center justify-between text-xs text-muted-foreground mt-0.5">
                 <span>Đã hoàn thành</span>
-                <span className="text-[11px]">Mục tiêu: {stats?.completionTargetPercent ?? 30}%</span>
+                <span className="text-[11px]">Mục tiêu: {stats?.completionTargetPercent ?? 0}%</span>
               </div>
             </div>
           </div>
@@ -377,16 +467,16 @@ export function CourseOverviewPage() {
                 <BookOpen className="h-4 w-4" />
               </div>
               <span className="font-mono text-[11px] font-semibold text-muted-foreground">
-                {stats?.publishedChapters ?? 22}/{stats?.totalChapters ?? 24} live
+                {stats?.publishedChapters ?? 0}/{stats?.totalChapters ?? 0} live
               </span>
             </div>
             <div>
               <p className="font-serif text-2xl font-bold text-foreground">
-                {stats?.totalChapters ?? 24}
+                {stats?.totalChapters ?? 0}
               </p>
               <p className="text-xs text-muted-foreground mt-0.5">Số chương học</p>
               <p className="text-[11px] text-muted-foreground/80 mt-0.5">
-                {stats?.publishedChapters ?? 22} đã xuất bản · {stats?.draftChapters ?? 2} nháp
+                {stats?.publishedChapters ?? 0} đã xuất bản · {stats?.draftChapters ?? 0} nháp
               </p>
             </div>
           </div>
@@ -398,16 +488,16 @@ export function CourseOverviewPage() {
                 <MessageSquare className="h-4 w-4" />
               </div>
               <span className="text-[11px] font-semibold text-primary bg-primary/10 px-1.5 py-0.5 rounded">
-                +{stats?.newCommentsCount ?? 48} mới
+                +{stats?.newCommentsCount ?? 0} mới
               </span>
             </div>
             <div>
               <p className="font-serif text-2xl font-bold text-foreground">
-                {(stats?.totalComments ?? 872).toLocaleString('vi-VN')}
+                {(stats?.totalComments ?? 0).toLocaleString('vi-VN')}
               </p>
               <p className="text-xs text-muted-foreground mt-0.5">Số bình luận</p>
               <p className="text-[11px] text-muted-foreground/80 mt-0.5">
-                Phản hồi trung bình {stats?.avgResponseTimeHours ?? 2}h
+                Phản hồi trung bình {stats?.avgResponseTimeHours ?? 0}h
               </p>
             </div>
           </div>
@@ -419,16 +509,16 @@ export function CourseOverviewPage() {
                 <Star className="h-4 w-4 fill-amber-400" />
               </div>
               <span className="flex items-center gap-1 text-[11px] font-bold text-amber-400">
-                ★ {stats?.averageRating ?? 4.8}
+                ★ {stats?.averageRating ?? 0}
               </span>
             </div>
             <div>
               <p className="font-serif text-2xl font-bold text-foreground">
-                {stats?.totalRatings ?? 320}
+                {stats?.totalRatings ?? 0}
               </p>
               <p className="text-xs text-muted-foreground mt-0.5">Số đánh giá</p>
               <p className="text-[11px] text-muted-foreground/80 mt-0.5">
-                {stats?.fiveStarPercentage ?? 92}% đánh giá 5 sao
+                {stats?.fiveStarPercentage ?? 0}% đánh giá 5 sao
               </p>
             </div>
           </div>
@@ -440,16 +530,16 @@ export function CourseOverviewPage() {
                 <Heart className="h-4 w-4 fill-rose-400" />
               </div>
               <span className="text-[10px] font-bold uppercase tracking-wider text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded">
-                TOP ĐỀ CỬ
+                ĐỀ CỬ
               </span>
             </div>
             <div>
               <p className="font-serif text-2xl font-bold text-foreground">
-                {stats?.totalRecommendations ?? 560}
+                {stats?.totalRecommendations ?? 0}
               </p>
               <p className="text-xs text-muted-foreground mt-0.5">Số đề cử</p>
               <p className="text-[11px] text-muted-foreground/80 mt-0.5">
-                Xếp #{stats?.systemRank ?? 3} toàn hệ thống
+                {stats?.systemRank ? `Xếp #${stats.systemRank} toàn hệ thống` : 'Chưa xếp hạng'}
               </p>
             </div>
           </div>
@@ -517,26 +607,26 @@ export function CourseOverviewPage() {
                 <span>Theo số học viên</span>
               </div>
               <span className="font-mono text-xs text-muted-foreground">
-                Top {ranking?.byStudents?.percentileTop ?? 1.0}%
+                Top {ranking?.byStudents?.percentileTop ?? 0}%
               </span>
             </div>
             <div>
               <p className="font-serif text-4xl sm:text-5xl font-bold text-primary flex items-baseline gap-2">
-                <span>#{ranking?.byStudents?.rank ?? 12}</span>
+                <span>#{ranking?.byStudents?.rank ?? 0}</span>
                 <span className="font-sans text-xs sm:text-sm font-normal text-muted-foreground">
-                  / {(ranking?.byStudents?.totalCourses ?? 1240).toLocaleString('vi-VN')} khóa học
+                  / {(ranking?.byStudents?.totalCourses ?? 0).toLocaleString('vi-VN')} khóa học
                 </span>
               </p>
             </div>
             <div className="border-t border-border/60 pt-3 flex items-center justify-between text-xs">
               <span className="text-muted-foreground">Quy mô lớp:</span>
               <span className="font-semibold text-foreground">
-                {(ranking?.byStudents?.classSize ?? 1240).toLocaleString('vi-VN')} học viên
+                {(ranking?.byStudents?.classSize ?? 0).toLocaleString('vi-VN')} học viên
               </span>
             </div>
           </div>
 
-          {/* Card B: Theo lượt đề cử (Highlight Top 3) */}
+          {/* Card B: Theo lượt đề cử */}
           <div className="relative rounded-xl border-2 border-primary/50 bg-primary/5 p-5 flex flex-col justify-between space-y-4 shadow-sm overflow-hidden">
             {/* Subtle glow circle */}
             <div className="absolute -top-10 -right-10 h-28 w-28 rounded-full bg-primary/15 blur-2xl pointer-events-none" />
@@ -546,22 +636,24 @@ export function CourseOverviewPage() {
                 <Heart className="h-4 w-4 fill-primary text-primary" />
                 <span>Theo lượt đề cử</span>
               </div>
-              <span className="rounded-full bg-amber-400/20 text-amber-400 text-xs font-bold px-2 py-0.5">
-                Top 3 🏆
-              </span>
+              {ranking?.byRecommendations?.isTop3 && (
+                <span className="rounded-full bg-amber-400/20 text-amber-400 text-xs font-bold px-2 py-0.5">
+                  Top 3
+                </span>
+              )}
             </div>
             <div className="relative z-10">
               <p className="font-serif text-4xl sm:text-5xl font-bold text-primary flex items-baseline gap-2">
-                <span>#{ranking?.byRecommendations?.rank ?? 3}</span>
+                <span>#{ranking?.byRecommendations?.rank ?? 0}</span>
                 <span className="font-sans text-xs sm:text-sm font-normal text-muted-foreground">
-                  / {(ranking?.byRecommendations?.totalCourses ?? 1240).toLocaleString('vi-VN')} khóa học
+                  / {(ranking?.byRecommendations?.totalCourses ?? 0).toLocaleString('vi-VN')} khóa học
                 </span>
               </p>
             </div>
             <div className="border-t border-primary/20 pt-3 flex items-center justify-between text-xs relative z-10">
               <span className="text-muted-foreground">Tổng đề cử cộng đồng:</span>
               <span className="font-semibold text-primary">
-                {ranking?.byRecommendations?.totalRecommendations ?? 560} lượt đề cử
+                {ranking?.byRecommendations?.totalRecommendations ?? 0} lượt đề cử
               </span>
             </div>
           </div>
@@ -574,21 +666,21 @@ export function CourseOverviewPage() {
                 <span>Theo lượt đánh giá</span>
               </div>
               <span className="font-mono text-xs text-muted-foreground">
-                Top {ranking?.byRatings?.percentileTop ?? 0.6}%
+                Top {ranking?.byRatings?.percentileTop ?? 0}%
               </span>
             </div>
             <div>
               <p className="font-serif text-4xl sm:text-5xl font-bold text-primary flex items-baseline gap-2">
-                <span>#{ranking?.byRatings?.rank ?? 8}</span>
+                <span>#{ranking?.byRatings?.rank ?? 0}</span>
                 <span className="font-sans text-xs sm:text-sm font-normal text-muted-foreground">
-                  / {(ranking?.byRatings?.totalCourses ?? 1240).toLocaleString('vi-VN')} khóa học
+                  / {(ranking?.byRatings?.totalCourses ?? 0).toLocaleString('vi-VN')} khóa học
                 </span>
               </p>
             </div>
             <div className="border-t border-border/60 pt-3 flex items-center justify-between text-xs">
               <span className="text-muted-foreground">Đánh giá trung bình:</span>
               <span className="font-semibold text-foreground">
-                {ranking?.byRatings?.ratingsCount ?? 320} đánh giá ({ranking?.byRatings?.averageRating ?? 4.8}★)
+                {ranking?.byRatings?.ratingsCount ?? 0} đánh giá ({ranking?.byRatings?.averageRating ?? 0}★)
               </span>
             </div>
           </div>
@@ -612,13 +704,7 @@ export function CourseOverviewPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() =>
-                    pushToast({
-                      title: 'Chấm điểm bài tập',
-                      description: 'Màn hình chấm điểm chi tiết thuộc phạm vi Slice 8 (S8).',
-                      tone: 'default',
-                    })
-                  }
+                  onClick={() => navigate(`/courses/${courseId}/manage/grading`)}
                   className="text-xs font-medium text-primary hover:underline flex items-center gap-1"
                 >
                   <span>Xem tất cả (Chấm điểm)</span>
@@ -664,13 +750,7 @@ export function CourseOverviewPage() {
                         <Button
                           type="button"
                           size="sm"
-                          onClick={() =>
-                            pushToast({
-                              title: 'Chấm bài tập',
-                              description: `Đang mở trình chấm bài "${item.assignmentTitle}" cho học viên ${item.studentName}.`,
-                              tone: 'default',
-                            })
-                          }
+                          onClick={() => navigate(`/courses/${courseId}/manage/grading`)}
                           className="bg-primary hover:bg-primary/90 text-[#5e2700] font-semibold text-xs h-7 px-3 rounded-full"
                         >
                           Chấm
@@ -680,17 +760,6 @@ export function CourseOverviewPage() {
                   ))}
                 </div>
               )}
-            </div>
-
-            {/* Toggle demo empty state */}
-            <div className="border-t border-border/60 pt-3 text-center">
-              <button
-                type="button"
-                onClick={() => setShowEmptySubmissions(!showEmptySubmissions)}
-                className="text-[11px] text-muted-foreground hover:text-foreground transition-colors"
-              >
-                {showEmptySubmissions ? '(Khôi phục danh sách mẫu)' : '(Xem trạng thái danh sách rỗng)'}
-              </button>
             </div>
           </div>
 
@@ -708,13 +777,7 @@ export function CourseOverviewPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() =>
-                    pushToast({
-                      title: 'Danh sách học viên',
-                      description: 'Màn hình duyệt danh sách học viên chi tiết thuộc phạm vi Slice 4 (S4).',
-                      tone: 'default',
-                    })
-                  }
+                  onClick={() => navigate(`/courses/${courseId}/manage/students`)}
                   className="text-xs font-medium text-primary hover:underline flex items-center gap-1"
                 >
                   <span>Xem tất cả (Danh sách học viên)</span>
@@ -776,17 +839,6 @@ export function CourseOverviewPage() {
                   ))}
                 </div>
               )}
-            </div>
-
-            {/* Toggle demo empty state */}
-            <div className="border-t border-border/60 pt-3 text-center">
-              <button
-                type="button"
-                onClick={() => setShowEmptyRequests(!showEmptyRequests)}
-                className="text-[11px] text-muted-foreground hover:text-foreground transition-colors"
-              >
-                {showEmptyRequests ? '(Khôi phục yêu cầu mẫu)' : '(Xem trạng thái không có yêu cầu)'}
-              </button>
             </div>
           </div>
         </div>

@@ -7,7 +7,9 @@ public sealed record SanctionEventItemDto(
     string Type,
     Guid TargetId,
     string Reason,
-    DateTimeOffset? ExpiresAt);
+    DateTimeOffset? ExpiresAt,
+    string? TargetType = null,
+    string? ObjectLabel = null);
 
 /// <summary>
 /// Emitted after commit when an admin resolves a moderation report (contracts/moderation.md §10).
@@ -33,4 +35,20 @@ public sealed record SanctionApplied(
     Guid SubjectUserId,
     string Type,
     string Reason,
-    DateTimeOffset? ExpiresAt) : IntegrationEvent(EventId, OccurredAt);
+    DateTimeOffset? ExpiresAt,
+    string? TargetType = null,
+    Guid? TargetId = null,
+    string? ObjectLabel = null) : IntegrationEvent(EventId, OccurredAt);
+
+/// <summary>
+/// Emitted after commit when an admin lifts an active sanction.
+/// </summary>
+public sealed record SanctionLifted(
+    Guid EventId,
+    DateTimeOffset OccurredAt,
+    Guid SanctionId,
+    Guid SubjectUserId,
+    string Type,
+    string TargetType,
+    Guid TargetId,
+    string Reason) : IntegrationEvent(EventId, OccurredAt);

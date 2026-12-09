@@ -73,7 +73,9 @@ public sealed record SanctionDto(
     Guid? LiftedByUserId,
     string? LiftReason,
     string? LiftKind,
-    bool IsActive);
+    bool IsActive,
+    string? Type = null,
+    string? Status = null);
 
 public sealed record AuditLogDto(
     Guid Id,
@@ -87,13 +89,21 @@ public sealed record AuditLogDto(
     string Reason,
     string? Details,
     Guid? ReportId,
-    Guid? SanctionId);
+    Guid? SanctionId,
+    string? ActorName = null);
 
 public sealed record ModerationDashboardDto(
     int PendingReports,
     int PendingCourseReviews,
     IReadOnlyList<object> LockedUsers,
-    IReadOnlyList<object> HiddenCourses);
+    IReadOnlyList<object> HiddenCourses,
+    int PendingReportsCount = 0,
+    int PendingAiFlagsCount = 0,
+    int PendingCourseReviewsCount = 0,
+    int ActiveSanctionsCount = 0,
+    int LockedUsersCount = 0,
+    int HiddenCoursesCount = 0,
+    IReadOnlyList<AuditLogDto>? RecentAuditLogs = null);
 
 public sealed record RejectCoursePublishRequest(string Reason);
 

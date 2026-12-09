@@ -9,7 +9,9 @@ public sealed record AdminUserDto(
     DateTimeOffset? LockedUntil,
     bool IsAdmin,
     bool EmailVerified,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string? LockReason = null,
+    DateTimeOffset? LockedAt = null);
 
 public sealed record PageMetaDto(
     int Page,
@@ -19,7 +21,9 @@ public sealed record PageMetaDto(
 
 public sealed record AdminUserListResponse(
     IReadOnlyList<AdminUserDto> Items,
-    PageMetaDto Meta);
+    PageMetaDto Meta,
+    int? TotalAdmins = null,
+    int? TotalRegularUsers = null);
 
 public sealed record AdminLockUserRequest(
     LockType Type,

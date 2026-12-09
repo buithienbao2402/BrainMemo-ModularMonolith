@@ -8,6 +8,7 @@ import { AppProviders } from '@/app/providers';
 import { createAppQueryClient } from '@/app/queryClient';
 import { appRoutes } from '@/app/router';
 import { setMockPersonaCookie } from '../../../../mocks/handlers';
+import { formatNotificationContent } from '../api/notificationApi';
 
 function renderAppAt(initialPath: string) {
   const queryClient = createAppQueryClient({ disableRetry: true });
@@ -32,7 +33,7 @@ describe('SCR-NTF-01: Notification Suite', () => {
     renderAppAt('/notifications');
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /Thông báo/i })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: /^Thông báo$/i })).toBeInTheDocument();
     });
 
     expect(screen.getByRole('button', { name: /^Tất cả$/i })).toBeInTheDocument();
@@ -97,5 +98,56 @@ describe('SCR-NTF-01: Notification Suite', () => {
 
     const firstDeleteBtn = screen.getAllByRole('button', { name: /Xóa thông báo/i })[0]!;
     await user.click(firstDeleteBtn);
+  });
+
+  it('formats sanction and moderation report notifications clearly for comment and course targets', () => {
+    const commentDeleted = formatNotificationContent({
+      id: 'n1',
+      type: 'SANCTION',
+      payload: {
+        subtype: 'COMMENT_DELETE',
+        objectLabel: 'Bình luận spam',
+        reason: 'Quảng cáo trái phép',
+      },
+      title: null,
+      body: null,
+      readAt: null,
+      createdAt: '2026-12-07T05:00:00Z',
+    });
+    expect(commentDeleted.title).toContain('Bình luận của bạn');
+    expect(commentDeleted.title).toContain('đã bị xóa');
+    expect(commentDeleted.body).toContain('Quảng cáo trái phép');
+
+    const courseHidden = formatNotificationContent({
+      id: 'n2',
+      type: 'SANCTION',
+      payload: {
+        subtype: 'COURSE_HIDE',
+        objectLabel: 'React Pro',
+        reason: 'Vi phạm bản quyền',
+      },
+      title: null,
+      body: null,
+      readAt: null,
+      createdAt: '2026-12-07T05:00:00Z',
+    });
+    expect(courseHidden.title).toContain('Khóa học "React Pro" đã bị tạm ẩn');
+    expect(courseHidden.body).toContain('Vi phạm bản quyền');
+
+    const courseRestored = formatNotificationContent({
+      id: 'n3',
+      type: 'SANCTION',
+      payload: {
+        subtype: 'SANCTION_LIFTED',
+        sanctionType: 'COURSE_HIDE',
+        reason: 'Đã cập nhật nội dung',
+      },
+      title: null,
+      body: null,
+      readAt: null,
+      createdAt: '2026-12-07T05:00:00Z',
+    });
+    expect(courseRestored.title).toContain('được khôi phục hiển thị');
+    expect(courseRestored.body).toContain('Đã cập nhật nội dung');
   });
 });

@@ -22,15 +22,32 @@ public sealed class ListReportsQueryHandler(
     public async Task<Result<PagedListResponse<ReportDto>>> Handle(ListReportsQuery query, CancellationToken ct)
     {
         ReportStatus? status = null;
-        if (!string.IsNullOrWhiteSpace(query.Status) && Enum.TryParse<ReportStatus>(query.Status, true, out var parsedStatus))
+        if (!string.IsNullOrWhiteSpace(query.Status))
         {
-            status = parsedStatus;
+            string normalizedStatus = query.Status.Trim().ToUpperInvariant() switch
+            {
+                "RESOLVED_ACCEPTED" => nameof(ReportStatus.Accepted),
+                "RESOLVED_REJECTED" => nameof(ReportStatus.Rejected),
+                var raw => raw,
+            };
+            if (Enum.TryParse<ReportStatus>(normalizedStatus, true, out var parsedStatus))
+            {
+                status = parsedStatus;
+            }
         }
 
         ReportSource? source = null;
-        if (!string.IsNullOrWhiteSpace(query.Source) && Enum.TryParse<ReportSource>(query.Source, true, out var parsedSource))
+        if (!string.IsNullOrWhiteSpace(query.Source))
         {
-            source = parsedSource;
+            string normalizedSource = query.Source.Trim().ToUpperInvariant() switch
+            {
+                "AI_FINDING" => nameof(ReportSource.Ai),
+                var raw => raw,
+            };
+            if (Enum.TryParse<ReportSource>(normalizedSource, true, out var parsedSource))
+            {
+                source = parsedSource;
+            }
         }
 
         ReportTargetType? targetType = null;

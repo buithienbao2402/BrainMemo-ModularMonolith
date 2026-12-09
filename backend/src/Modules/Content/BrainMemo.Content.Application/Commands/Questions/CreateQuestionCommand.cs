@@ -1,5 +1,6 @@
 using BrainMemo.BuildingBlocks.Abstractions.Cqrs;
 using BrainMemo.Content.Application.Abstractions;
+using BrainMemo.Content.Application.Common;
 using BrainMemo.Content.Application.DTOs;
 using BrainMemo.Content.Contracts.Dtos;
 using BrainMemo.Content.Domain.Entities;
@@ -38,10 +39,13 @@ public sealed class CreateQuestionCommandHandler(
             return Result.Failure<QuestionResponseDto>(new Error("FORBIDDEN", "Chỉ chủ khóa học mới có quyền tạo câu hỏi."));
         }
 
-        if (!Enum.TryParse<QuestionType>(request.Request.QuestionType, true, out var qType))
+        if (!QuestionEnumMapper.TryParseQuestionType(request.Request.QuestionType, out var qType))
         {
             return Result.Failure<QuestionResponseDto>(new Error("INVALID_ARGUMENT", $"Loại câu hỏi '{request.Request.QuestionType}' không hợp lệ."));
         }
+
+        bool allowMultiple = request.Request.AllowMultiple
+            || string.Equals(request.Request.QuestionType?.Trim(), "MULTIPLE_SELECT", StringComparison.OrdinalIgnoreCase);
 
         var bank = await contentRepository.GetQuestionBankByCourseIdAsync(request.CourseId, cancellationToken);
         if (bank is null)
@@ -63,18 +67,21 @@ public sealed class CreateQuestionCommandHandler(
                 o.IsCorrect))
             .ToList();
 
+        string? settingsJson = QuestionEnumMapper.SerializeSettings(request.Request.Settings);
+
         var question = new Question(
             questionId,
             bank.Id,
             qType,
-            request.Request.AllowMultiple,
+            allowMultiple,
             request.Request.Stem ?? string.Empty,
             request.Request.Explanation,
             request.Request.ReferenceAnswer,
             request.Request.DifficultyCode,
             request.Request.DefaultPoints,
             QuestionStatus.Draft,
-            QuestionOrigin.Manual);
+            QuestionOrigin.Manual,
+            settingsJson: settingsJson);
 
         var tags = request.Request.Tags ?? Array.Empty<string>();
 
@@ -92,7 +99,7 @@ public sealed class CreateQuestionCommandHandler(
 
         var dto = new QuestionResponseDto(
             question.Id,
-            question.QuestionType.ToString().ToUpperInvariant(),
+            question.QuestionType.ToApiString(),
             question.AllowMultiple,
             question.Stem,
             question.Explanation,
@@ -104,7 +111,8 @@ public sealed class CreateQuestionCommandHandler(
             question.CreatedAt,
             question.UpdatedAt,
             tags,
-            optionDtos
+            optionDtos,
+            request.Request.Settings
         );
 
         return Result.Success(dto);

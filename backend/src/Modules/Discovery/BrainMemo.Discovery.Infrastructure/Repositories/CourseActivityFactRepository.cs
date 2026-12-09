@@ -80,11 +80,33 @@ public sealed class CourseActivityFactRepository : ICourseActivityFactRepository
         var groups = facts
             .Where(f => f.ActivityType == targetActivity)
             .GroupBy(f => f.CourseId)
-            .Select(g => (CourseId: g.Key, Count: g.Count()))
+            .Select(g => (
+                CourseId: g.Key,
+                Count: targetActivity == "ENROLLMENT_NEW"
+                    ? g.Select(f => f.UserId).Distinct().Count()
+                    : g.Count()))
             .OrderByDescending(x => x.Count)
             .Take(limit)
             .ToList();
 
         return groups;
+    }
+
+    public async Task<IReadOnlyList<(Guid CourseId, DateTimeOffset LatestOccurredAt)>> GetRecentlyNominatedCourseIdsAsync(
+        int limit = 10,
+        CancellationToken ct = default)
+    {
+        var nominations = await _dbContext.CourseActivityFacts
+            .AsNoTracking()
+            .Where(f => f.ActivityType == "NOMINATION_NEW")
+            .GroupBy(f => f.CourseId)
+            .Select(g => new { CourseId = g.Key, LatestOccurredAt = g.Max(x => x.OccurredAt) })
+            .OrderByDescending(x => x.LatestOccurredAt)
+            .Take(Math.Clamp(limit, 1, 50))
+            .ToListAsync(ct);
+
+        return nominations
+            .Select(x => (x.CourseId, x.LatestOccurredAt))
+            .ToList();
     }
 }

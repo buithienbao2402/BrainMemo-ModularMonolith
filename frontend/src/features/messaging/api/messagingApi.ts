@@ -5,6 +5,29 @@ export type ConversationDto = components['schemas']['ConversationDto'];
 export type MessageDto = components['schemas']['MessageDto'];
 export type PageMeta = components['schemas']['PageMeta'];
 
+export interface ConversationParticipantLike {
+  id?: string;
+  displayName?: string;
+  avatarUrl?: string | null;
+}
+
+/**
+ * Returns the other participant in a conversation relative to the current user.
+ */
+export function getConversationPeer<T extends ConversationParticipantLike>(
+  conv: { instructor?: T | null; student?: T | null } | null | undefined,
+  currentUserId?: string,
+): T | null {
+  if (!conv) return null;
+  if (currentUserId && conv.instructor?.id === currentUserId) {
+    return conv.student ?? conv.instructor ?? null;
+  }
+  if (currentUserId && conv.student?.id === currentUserId) {
+    return conv.instructor ?? conv.student ?? null;
+  }
+  return conv.instructor ?? conv.student ?? null;
+}
+
 export const messagingQueryKeys = {
   all: ['messaging'] as const,
   conversations: (params?: { courseId?: string; page?: number }) =>
@@ -100,6 +123,88 @@ export function useMarkConversationReadMutation(conversationId: string) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: messagingQueryKeys.conversations() });
       queryClient.invalidateQueries({ queryKey: messagingQueryKeys.unreadCount() });
+    },
+  });
+}
+
+export function useOpenDirectConversationMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (targetUserId: string): Promise<ConversationDto> => {
+      return unwrapApi(
+        (apiClient as any).POST('/messages/conversations/direct', {
+          body: { targetUserId },
+        })
+      );
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: messagingQueryKeys.all });
+    },
+  });
+}
+
+export function useDeleteConversationMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (conversationId: string): Promise<void> => {
+      await unwrapApi(
+        (apiClient as any).DELETE('/messages/conversations/{id}', {
+          params: { path: { id: conversationId } },
+        })
+      );
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: messagingQueryKeys.all });
+    },
+  });
+}
+
+export function useBlockStatusQuery(targetUserId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['messaging', 'block', targetUserId] as const,
+    queryFn: async (): Promise<{ isBlockedByMe: boolean; isBlockedBetween: boolean }> => {
+      const res = (await unwrapApi(
+        (apiClient as any).GET('/messages/users/{targetUserId}/block', {
+          params: { path: { targetUserId } },
+        })
+      )) as { isBlockedByMe?: boolean; isBlockedBetween?: boolean };
+      return {
+        isBlockedByMe: Boolean(res?.isBlockedByMe),
+        isBlockedBetween: Boolean(res?.isBlockedBetween),
+      };
+    },
+    enabled: Boolean(targetUserId) && enabled,
+  });
+}
+
+export function useBlockUserMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (targetUserId: string): Promise<void> => {
+      await unwrapApi(
+        (apiClient as any).POST('/messages/users/{targetUserId}/block', {
+          params: { path: { targetUserId } },
+        })
+      );
+    },
+    onSuccess: (_data, targetUserId) => {
+      queryClient.invalidateQueries({ queryKey: ['messaging', 'block', targetUserId] });
+    },
+  });
+}
+
+export function useUnblockUserMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (targetUserId: string): Promise<void> => {
+      await unwrapApi(
+        (apiClient as any).DELETE('/messages/users/{targetUserId}/block', {
+          params: { path: { targetUserId } },
+        })
+      );
+    },
+    onSuccess: (_data, targetUserId) => {
+      queryClient.invalidateQueries({ queryKey: ['messaging', 'block', targetUserId] });
     },
   });
 }

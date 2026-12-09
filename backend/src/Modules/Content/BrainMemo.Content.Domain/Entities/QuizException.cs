@@ -13,7 +13,8 @@ public class QuizException : Entity
         Guid userId,
         ushort? extraMinutes = null,
         ushort? extraAttempts = null,
-        DateTimeOffset? extendedCloseAt = null)
+        DateTimeOffset? extendedCloseAt = null,
+        string? reason = null)
         : base(id)
     {
         CourseId = courseId;
@@ -22,6 +23,7 @@ public class QuizException : Entity
         ExtraMinutes = extraMinutes;
         ExtraAttempts = extraAttempts;
         ExtendedCloseAt = extendedCloseAt;
+        Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
         CreatedAt = DateTimeOffset.UtcNow;
         UpdatedAt = CreatedAt;
     }
@@ -32,17 +34,20 @@ public class QuizException : Entity
     public ushort? ExtraMinutes { get; private set; }
     public ushort? ExtraAttempts { get; private set; }
     public DateTimeOffset? ExtendedCloseAt { get; private set; }
+    public string? Reason { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
 
     public void Update(
         ushort? extraMinutes,
         ushort? extraAttempts,
-        DateTimeOffset? extendedCloseAt)
+        DateTimeOffset? extendedCloseAt,
+        string? reason = null)
     {
         ExtraMinutes = extraMinutes;
         ExtraAttempts = extraAttempts;
         ExtendedCloseAt = extendedCloseAt;
+        Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 }

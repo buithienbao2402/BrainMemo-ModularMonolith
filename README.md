@@ -1,33 +1,31 @@
-# BrainMemo - Nền tảng học tập trực tuyến
+# BrainMemo — Nền tảng học tập & đánh giá trực tuyến
+
+🌐 **Website chính thức:** [https://brainmemo.id.vn](https://brainmemo.id.vn)
 
 ## Giới thiệu
 
-BrainMemo là nền tảng LMS cho phép người dùng tự do đăng tải, chia sẻ và sử dụng các bộ học liệu do chính người dùng tạo ra. Hệ thống hỗ trợ các chức năng tương tự Moodle, đồng thời cung cấp bài kiểm tra và học bằng flashcard.
+**BrainMemo** là nền tảng quản lý học tập trực tuyến (LMS) theo kiến trúc **Modular Monolith**, cho phép giảng viên và người dùng tự do xây dựng khóa học, biên tập học liệu đa phương tiện, tạo ngân hàng câu hỏi đa dạng, tổ chức kiểm tra đánh giá theo chuẩn đầu ra và học tập chủ động với Flashcard.
 
-## Điểm vượt trội so với các LMS khác
+## Tính năng nổi bật
 
-- **Đánh giá năng lực linh hoạt:** đánh giá học viên theo chuẩn đầu ra AUN QA.
-- **Kiểm duyệt nội dung tự động:** ứng dụng mô hình PhoBERT để quét và phát hiện nội dung vi phạm.
-- **Tự động sinh nội dung học tập:** tích hợp API LLM để sinh câu hỏi và flashcard, giảm công sức soạn thủ công.
+- **Trình soạn thảo chương hiện đại (Block Editor):** Hỗ trợ Rich Text, Markdown, Hình ảnh, Video, Âm thanh, Tệp đính kèm, Bộ thẻ nhớ (**Flashcard** có chế độ Chỉnh sửa/Xem trước & nhập CSV), **Câu hỏi thực hành** (7 dạng: Trắc nghiệm 1/nhiều đáp án, Đúng/Sai, Điền khuyết `{{...}}`, Ghép cặp + Distractors, Tự luận ngắn, Tự luận dài), **Bài tập** (rich text, preset hạn nộp, liên kết CLO) và **Bài kiểm tra** (cấu hình toàn màn hình 3 tab: Thông tin, Câu hỏi, Chuẩn đầu ra & ngoại lệ).
+- **Trình học tập & Thi trực tuyến (Learning & Quiz Player):** Đọc chương liền mạch, kiểm tra đáp án câu hỏi thực hành tức thì, theo dõi lịch sử & điểm hiện tại của bài kiểm tra; phòng thi tập trung toàn màn hình với đồng hồ đếm ngược có thể ẩn/hiện ở góc màn hình, điều hướng câu hỏi, lưu nháp cục bộ (`localStorage`) khi mất mạng và 3 hộp thoại nghiệp vụ (Xác nhận nộp bài, Hết giờ tự động nộp, Cảnh báo mất kết nối).
+- **Đánh giá năng lực theo chuẩn đầu ra (CLO/PLO — AUN-QA):** Ánh xạ trọng số bài tập và bài kiểm tra vào chuẩn đầu ra của khóa học và chương trình đào tạo.
+- **Tạo nội dung bằng AI:** Giao diện 2 cột cho phép chọn nhiều chương làm ngữ cảnh đầu vào kết hợp prompt tùy chỉnh để sinh tự động câu hỏi (đủ dạng) hoặc Flashcard, xem trước kết quả và chèn thẳng vào chương hoặc Ngân hàng câu hỏi.
+- **Kiểm duyệt & Cộng đồng:** Quản lý khóa học công khai/riêng tư/passcode, bình luận, đánh giá, đề cử khóa học và hệ thống xử lý báo cáo vi phạm.
 
-## Kiến trúc hệ thống
+## Kiến trúc & Công nghệ sử dụng
 
-**Modular Monolith + Layered Architecture**
-
-## Công nghệ sử dụng
+- **Kiến trúc:** Modular Monolith + Layered Architecture (`Identity`, `Profile`, `Course`, `Content`, `Learning`, `Assessment`, `Discovery`, `Notification`, `Messaging`, `Moderation`, `AI`) giao tiếp liên module qua Project Contracts & Outbox/MediatR.
 
 | Thành phần | Công nghệ |
 |---|---|
-| Backend | C# .NET (ASP.NET Core, EF Core, MediatR) |
-| Frontend | React + TypeScript + Vite + Tailwind CSS + shadcn/ui |
+| Backend | C# .NET 9 (ASP.NET Core, Entity Framework Core, MediatR) |
+| Frontend | React 18, TypeScript, Vite, Tailwind CSS, TanStack Query, shadcn/ui |
 | Database | MySQL 8 |
-| Storage | Cloudflare R2 / MinIO (S3-compatible) |
-| AI Service | Python FastAPI + PhoBERT ONNX Runtime |
-| DevOps | Docker Compose, Nginx, Cloudflare DNS & SSL, Jenkins CI/CD |
-
-## Thiết kế giao diện
-
-Link Figma: https://www.figma.com/design/JrZ2EN5MfRmx8JoHzaVz0L/UI-BrainMemo-LMS?node-id=0-1&t=7byuXLiQQSm0VyuI-1
+| Storage | MinIO / Cloudflare R2 (S3-compatible) |
+| Testing | xUnit (.NET), Vitest + React Testing Library + MSW (Frontend), Playwright |
+| Infra / Deploy | Docker Compose, Nginx, Cloudflare DNS & SSL |
 
 ---
 
@@ -37,129 +35,86 @@ Chi tiết quy ước cây thư mục và luật phụ thuộc xem tại [docs/R
 
 ```text
 BrainMemo-ModularMonolith/
-├─ AGENT.md               # Luật làm việc chung
-├─ .editorconfig          # Quy chuẩn format code đa ngôn ngữ
-├─ docs/
-│  ├─ spec/               # Tài liệu đặc tả gốc (chỉ đọc)
-│  ├─ handoff/            # Ghi chú bàn giao theo task
-│  ├─ design/figma-png/   # Ảnh màn hình Figma (SCR-*)
-│  ├─ DECISIONS.md        # Quyết định kiến trúc bổ sung
-│  ├─ REPO_STRUCTURE.md   # Quy chuẩn cây thư mục & luật phụ thuộc
-│  ├─ FRONTEND_SPEC.md    # Đặc tả giao diện & quy ước FE
-│  ├─ BACKLOG.md          # Danh sách task theo sprint/slice
-│  └─ BACKLOG_STATUS.md   # Trạng thái thực hiện task
-├─ openapi/               # Hợp đồng OpenAPI theo module & file gộp openapi.yaml
+├─ AGENT.md               # Quy ước phát triển cho repo
+├─ .editorconfig          # Quy chuẩn format code
+├─ backend/               # Solution .NET 9 Modular Monolith + Unit/Integration/Architecture Tests
+│  ├─ src/
+│  │  ├─ BuildingBlocks/  # SharedKernel, Abstractions, Infrastructure
+│  │  ├─ Host/            # BrainMemo.WebApi
+│  │  └─ Modules/         # Identity, Profile, Course, Content, Learning, Assessment, AI, ...
+│  └─ tests/              # UnitTests, IntegrationTests, Architecture.Tests
+├─ frontend/              # React + TypeScript + Vite + Vitest + Playwright
+├─ db/                    # schema.sql, migrations/ (SQL idempotent) và seed/
+├─ openapi/               # Hợp đồng OpenAPI theo module & openapi.yaml
 ├─ contracts/             # Đặc tả Contract C# & Integration Events
-├─ backend/               # Solution .NET Modular Monolith + tests
-├─ frontend/              # React + TypeScript + Vite + Playwright e2e
-├─ ai-service/            # Python FastAPI + PhoBERT ONNX
-├─ db/                    # schema.sql baseline & seed scripts
-├─ infra/                 # Docker Compose, Nginx, Jenkins, .env.example
-└─ tools/                 # Script tiện ích (merge-openapi)
+├─ docs/                  # Tài liệu thiết kế, đặc tả & quyết định kiến trúc
+├─ infra/                 # Docker Compose, Nginx, cấu hình môi trường
+└─ tools/                 # Script tiện ích (bundle/lint OpenAPI)
 ```
 
 ---
 
 ## Hướng dẫn chạy (Local Development)
 
-> **Lưu ý:** Ở bước khởi tạo monorepo (`T-S0-OPS-01`), khung thư mục đã được dựng theo chuẩn. Các file cấu hình chạy thực tế của từng thành phần sẽ lần lượt được bổ sung trong các task nền tảng của Sprint S0 (`T-S0-OPS-02`, `T-S0-OPS-03`, `T-S0-DB-01`, `T-S0-BE-01/02`, `T-S0-FE-01`).
+### 1. Yêu cầu môi trường
 
-### 1. Yêu cầu môi trường (Prerequisites)
-
-- [.NET SDK](https://dotnet.microsoft.com/) (khuyến nghị .NET 8 LTS trở lên)
+- [.NET SDK 9](https://dotnet.microsoft.com/)
 - [Node.js](https://nodejs.org/) ≥ 20 và `pnpm`
 - [Docker](https://www.docker.com/) & Docker Compose
-- [Python](https://www.python.org/) ≥ 3.11 (nếu chạy `ai-service` trực tiếp ngoài Docker)
 
-### 2. Cấu hình biến môi trường
-
-Sao chép file mẫu cấu hình môi trường (sẵn sàng sau `T-S0-OPS-02`):
-
-```bash
-cp infra/env/.env.example .env
-```
-
-Cập nhật các thông tin kết nối MySQL, MinIO/R2, SMTP (Mailpit ở dev), JWT secret và LLM API key trong `.env` nếu cần.
-
-### 3. Khởi chạy hạ tầng dịch vụ (Docker Compose)
-
-Chạy MySQL 8, MinIO, Mailpit và `ai-service` ở chế độ phát triển:
+### 2. Khởi chạy hạ tầng dịch vụ (MySQL, MinIO, Mailpit)
 
 ```bash
 docker compose -f infra/docker-compose.dev.yml up -d
 ```
 
-Nạp baseline schema và dữ liệu Admin khởi tạo từ `db/schema.sql` và `db/seed/` (theo hướng dẫn chi tiết của `T-S0-OPS-02` / `T-S0-DB-01`).
+- Nạp schema khởi tạo từ `db/schema.sql` (nếu tạo mới DB từ đầu) và dữ liệu mẫu trong `db/seed/`.
+- Nếu nâng cấp DB đã có sẵn, chạy các script SQL idempotent trong `db/migrations/`.
 
-### 4. Chạy Backend (.NET WebApi)
+### 3. Chạy Backend (.NET WebApi)
 
 ```bash
-cd backend
-dotnet restore BrainMemo.sln
-dotnet build BrainMemo.sln
-dotnet run --project src/Host/BrainMemo.WebApi
+dotnet restore backend/BrainMemo.sln
+dotnet build backend/BrainMemo.sln
+dotnet run --project backend/src/Host/BrainMemo.WebApi/BrainMemo.WebApi.csproj
 ```
 
-- Kiểm tra health check: `GET /health`
+- Health check: `GET /health`
 - Swagger UI (Development): `/swagger`
 
-### 5. Chạy Frontend (React + Vite)
+### 4. Chạy Frontend (React + Vite)
 
 ```bash
-cd frontend
 pnpm install
-pnpm gen:api     # Sinh type TypeScript từ openapi/openapi.yaml vào src/shared/api/schema.d.ts
-pnpm dev
+pnpm --filter frontend dev
 ```
 
-Nếu chưa chạy Backend thật, bật chế độ mock (MSW/Prism) bằng biến môi trường trong `frontend/.env.local`:
+*(Tùy chọn)* Nếu muốn chạy frontend ở chế độ mock không cần backend, cấu hình trong `frontend/.env.local`:
 
 ```env
 VITE_API_BASE_URL=/api/v1
 VITE_USE_MOCK=true
 ```
 
-### 6. Chạy AI Service (Python FastAPI)
-
-Nếu không chạy qua `docker-compose.dev.yml`, có thể chạy trực tiếp:
-
-```bash
-cd ai-service
-python -m venv .venv
-# Linux/macOS: source .venv/bin/activate
-# Windows (PowerShell): .\.venv\Scripts\Activate.ps1
-pip install -e .
-uvicorn app.main:app --reload --port 8000
-```
-
 ---
 
-## Hợp đồng OpenAPI & Kiểm thử
+## Kiểm thử
 
-### Gộp và kiểm tra OpenAPI (`tools/merge-openapi`)
-
-```bash
-pnpm --filter tools openapi:bundle   # Gộp openapi/modules/*.yaml -> openapi/openapi.yaml
-pnpm --filter tools openapi:lint     # Kiểm tra chuẩn Redocly
-```
-
-### Chạy kiểm thử
-
-- **Backend (Unit, Integration, Architecture Tests):**
+- **Backend:**
   ```bash
   dotnet test backend/BrainMemo.sln
   ```
-- **Frontend (Unit tests & E2E Playwright):**
+- **Frontend (Typecheck & Vitest):**
   ```bash
-  pnpm --filter frontend test
-  pnpm --filter frontend test:e2e
+  pnpm --filter frontend exec tsc -b --noEmit
+  pnpm --filter frontend exec vitest run src/features/<tên-feature>
   ```
 
 ---
 
-## Quy trình làm việc & Tài liệu tham khảo
+## Tài liệu tham khảo
 
-- Quy tắc làm việc chung cho lập trình viên và AI: [AGENT.md](AGENT.md)
-- Quyết định kiến trúc & xử lý xung đột tài liệu: [docs/DECISIONS.md](docs/DECISIONS.md)
+- Quy ước làm việc: [AGENT.md](AGENT.md)
+- Quyết định kiến trúc: [docs/DECISIONS.md](docs/DECISIONS.md)
 - Đặc tả gốc: [docs/spec/](docs/spec/)
-- Kế hoạch & Trạng thái task: [docs/BACKLOG.md](docs/BACKLOG.md) | [docs/BACKLOG_STATUS.md](docs/BACKLOG_STATUS.md)
+- Website triển khai: [https://brainmemo.id.vn](https://brainmemo.id.vn)

@@ -8,6 +8,8 @@ namespace BrainMemo.Assessment.Application.Services;
 
 public static class GradebookCalculator
 {
+    private const string ManualPrefix = "[MANUAL]";
+
     public static GradebookResponseDto ComputeGradebook(
         AssessmentConfig config,
         IReadOnlyList<AssessmentComponent> components,
@@ -23,6 +25,7 @@ public static class GradebookCalculator
         var componentItems = new List<GradebookComponentItemDto>();
         decimal totalWeightedScore = 0m;
         decimal totalWeight = 0m;
+        decimal thresholdPct = config.PassThreshold <= 10m ? config.PassThreshold * 10m : config.PassThreshold;
 
         // Group student records by componentId
         var recordsByComponent = studentRecords
@@ -30,10 +33,21 @@ public static class GradebookCalculator
             .GroupBy(r => r.ComponentId)
             .ToDictionary(g => g.Key, g => g.ToList());
 
+        var manualFinalByComponent = studentRecords
+            .Where(r => r.RecordType == GradeRecordType.ComponentFinal)
+            .GroupBy(r => r.ComponentId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(r => r.UpdatedAt).First());
+
         foreach (var comp in components)
         {
             recordsByComponent.TryGetValue(comp.Id, out var compRecords);
             compRecords ??= [];
+            manualFinalByComponent.TryGetValue(comp.Id, out var manualFinalRecord);
+
+            bool hasManualOverride = manualFinalRecord != null
+                && manualFinalRecord.Score.HasValue
+                && (compRecords.Count == 0
+                    || (manualFinalRecord.Feedback?.StartsWith(ManualPrefix, StringComparison.Ordinal) ?? false));
 
             var fullyGraded = compRecords.Where(r => r.IsFullyGraded && r.Score.HasValue).ToList();
             var pendingManual = compRecords.Any(r => !r.IsFullyGraded);
@@ -46,7 +60,32 @@ public static class GradebookCalculator
             string status;
             string? feedback = null;
 
-            if (fullyGraded.Count > 0)
+            if (hasManualOverride)
+            {
+                decimal manualScore = manualFinalRecord!.Score!.Value;
+                highest = manualScore;
+                latest = manualScore;
+                average = manualScore;
+                final = manualScore;
+                status = "GRADED";
+
+                string? rawFeedback = manualFinalRecord.Feedback;
+                if (!string.IsNullOrWhiteSpace(rawFeedback) && rawFeedback.StartsWith(ManualPrefix, StringComparison.Ordinal))
+                {
+                    string stripped = rawFeedback[ManualPrefix.Length..].Trim();
+                    feedback = string.IsNullOrWhiteSpace(stripped) ? null : stripped;
+                }
+                else
+                {
+                    feedback = rawFeedback;
+                }
+
+                if (comp.MaxScore > 0)
+                {
+                    isPassed = (manualScore / comp.MaxScore * 100m) >= thresholdPct;
+                }
+            }
+            else if (fullyGraded.Count > 0)
             {
                 highest = fullyGraded.Max(r => r.Score);
                 var latestRecord = fullyGraded.OrderByDescending(r => r.GradedAt ?? r.CreatedAt).First();
@@ -64,7 +103,7 @@ public static class GradebookCalculator
                 status = "GRADED";
                 if (final.HasValue && comp.MaxScore > 0)
                 {
-                    isPassed = (final.Value / comp.MaxScore * 100m) >= config.PassThreshold;
+                    isPassed = (final.Value / comp.MaxScore * 100m) >= thresholdPct;
                 }
             }
             else if (pendingManual)
@@ -112,12 +151,8 @@ public static class GradebookCalculator
                 Status: status));
         }
 
-        decimal? totalGrade = totalWeight > 0 ? Math.Round(totalWeightedScore / totalWeight, 2) : null;
-        string? classification = ClassifyGrade(totalGrade, config.GradeScaleJson);
-
         // CLO Achievement calculation (§3.5.2)
         var cloAchievements = new List<CloAchievementDto>();
-        decimal thresholdPct = config.PassThreshold <= 10m ? config.PassThreshold * 10m : config.PassThreshold;
 
         var outcomeWeightsByClo = (outcomeWeights ?? [])
             .GroupBy(w => w.CloId)
@@ -176,6 +211,45 @@ public static class GradebookCalculator
             }
         }
 
+        decimal? totalGrade = totalWeight > 0 ? Math.Round(totalWeightedScore / totalWeight, 2) : null;
+
+        // If configured to calculate final grade by CLO (BY_CLO), compute from weighted CLO attainments
+        if (TryExtractCloGradingConfig(config.BloomScaleJson, out string? gradingMethod, out var cloWeightsMap)
+            && string.Equals(gradingMethod, "BY_CLO", StringComparison.OrdinalIgnoreCase)
+            && cloAchievements.Count > 0)
+        {
+            decimal cloWeightedScore10 = 0m;
+            decimal cloTotalWeight = 0m;
+
+            foreach (var ca in cloAchievements)
+            {
+                if (ca.Contributions.Count == 0) continue;
+
+                decimal w = 0m;
+                if (cloWeightsMap.TryGetValue(ca.CloId.ToString(), out decimal byId) && byId > 0)
+                {
+                    w = byId;
+                }
+                else if (cloWeightsMap.TryGetValue(ca.Code, out decimal byCode) && byCode > 0)
+                {
+                    w = byCode;
+                }
+
+                if (w > 0)
+                {
+                    cloWeightedScore10 += (ca.Pct / 10.0m) * w;
+                    cloTotalWeight += w;
+                }
+            }
+
+            if (cloTotalWeight > 0)
+            {
+                totalGrade = Math.Round(cloWeightedScore10 / cloTotalWeight, 2);
+            }
+        }
+
+        string? classification = ClassifyGrade(totalGrade, config.GradeScaleJson);
+
         // PLO Achievement calculation (FR-AST-12)
         var ploAchievements = new List<PloAchievementDto>();
         if (config.PloEnabled && plos != null && plos.Count > 0)
@@ -225,7 +299,9 @@ public static class GradebookCalculator
                 var levels = JsonSerializer.Deserialize<List<AchievementLevelDto>>(achievementLevelsJson);
                 if (levels != null && levels.Count > 0)
                 {
-                    var match = levels.FirstOrDefault(l => pct >= l.MinPct && pct <= l.MaxPct);
+                    var match = levels
+                        .OrderByDescending(l => l.MinPct)
+                        .FirstOrDefault(l => pct >= l.MinPct && pct <= l.MaxPct);
                     if (match != null) return match.Label;
                 }
             }
@@ -249,7 +325,9 @@ public static class GradebookCalculator
                 var scale = JsonSerializer.Deserialize<List<GradeScaleItemDto>>(gradeScaleJson);
                 if (scale != null && scale.Count > 0)
                 {
-                    var match = scale.FirstOrDefault(s => grade.Value >= s.Min && grade.Value <= s.Max);
+                    var match = scale
+                        .OrderByDescending(s => s.Min)
+                        .FirstOrDefault(s => grade.Value >= s.Min && grade.Value <= s.Max);
                     if (match != null) return match.Label;
                 }
             }
@@ -263,5 +341,43 @@ public static class GradebookCalculator
         if (grade.Value >= 5.0m) return "Trung bình";
         if (grade.Value >= 3.5m) return "Yếu";
         return "Kém";
+    }
+
+    private static bool TryExtractCloGradingConfig(
+        string? bloomScaleJson,
+        out string? gradingMethod,
+        out Dictionary<string, decimal> cloWeights)
+    {
+        gradingMethod = null;
+        cloWeights = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(bloomScaleJson)) return false;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(bloomScaleJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
+
+            if (doc.RootElement.TryGetProperty("gradingMethod", out var gmElem) && gmElem.ValueKind == JsonValueKind.String)
+            {
+                gradingMethod = gmElem.GetString();
+            }
+
+            if (doc.RootElement.TryGetProperty("cloWeights", out var cwElem) && cwElem.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var prop in cwElem.EnumerateObject())
+                {
+                    if (prop.Value.ValueKind == JsonValueKind.Number && prop.Value.TryGetDecimal(out decimal val))
+                    {
+                        cloWeights[prop.Name] = val;
+                    }
+                }
+            }
+
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 }

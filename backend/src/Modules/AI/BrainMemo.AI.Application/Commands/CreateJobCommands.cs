@@ -20,7 +20,8 @@ public sealed record CreateQuizJobCommand(
     Guid? SourceChapterId,
     int? Count,
     string? Difficulty,
-    IReadOnlyList<string>? TypeFilter) : ICommand<AiJobDto>;
+    IReadOnlyList<string>? TypeFilter,
+    IReadOnlyList<Guid>? SourceChapterIds = null) : ICommand<AiJobDto>;
 
 public sealed record CreateFlashcardJobCommand(
     Guid CourseId,
@@ -28,7 +29,8 @@ public sealed record CreateFlashcardJobCommand(
     string SourceKind,
     string? SourceText,
     Guid? SourceChapterId,
-    int? Count) : ICommand<AiJobDto>;
+    int? Count,
+    IReadOnlyList<Guid>? SourceChapterIds = null) : ICommand<AiJobDto>;
 
 public sealed record UpdateAdminSettingsCommand(
     int? AiDailyQuota,
@@ -89,29 +91,20 @@ public sealed class CreateQuizJobCommandHandler(
             return Result.Failure<AiJobDto>(new Error("INVALID_INPUT", "sourceKind không hợp lệ."));
         }
 
-        if (sourceKind == AiSourceKind.PastedText)
-        {
-            if (string.IsNullOrWhiteSpace(request.SourceText))
-            {
-                return Result.Failure<AiJobDto>(new Error("INVALID_INPUT", "Văn bản nguồn không được để trống khi chọn PASTED_TEXT."));
-            }
+        List<Guid> chapterIds = (request.SourceChapterIds ?? [])
+            .Concat(request.SourceChapterId.HasValue ? [request.SourceChapterId.Value] : [])
+            .Distinct()
+            .ToList();
 
-            if (request.SourceChapterId.HasValue)
-            {
-                return Result.Failure<AiJobDto>(new Error("INVALID_INPUT", "sourceChapterId phải là null khi chọn PASTED_TEXT."));
-            }
+        if (chapterIds.Count == 0 && string.IsNullOrWhiteSpace(request.SourceText))
+        {
+            return Result.Failure<AiJobDto>(new Error("INVALID_INPUT", "Vui lòng chọn ít nhất một chương học hoặc nhập yêu cầu / văn bản nguồn."));
         }
-        else
-        {
-            if (!request.SourceChapterId.HasValue)
-            {
-                return Result.Failure<AiJobDto>(new Error("INVALID_INPUT", "sourceChapterId là bắt buộc khi chọn CHAPTER."));
-            }
 
-            if (!string.IsNullOrWhiteSpace(request.SourceText))
-            {
-                return Result.Failure<AiJobDto>(new Error("INVALID_INPUT", "sourceText phải là null khi chọn CHAPTER."));
-            }
+        Guid? primaryChapterId = chapterIds.Count > 0 ? chapterIds[0] : null;
+        if (sourceKind == AiSourceKind.Chapter && !primaryChapterId.HasValue && string.IsNullOrWhiteSpace(request.SourceText))
+        {
+            return Result.Failure<AiJobDto>(new Error("INVALID_INPUT", "sourceChapterId là bắt buộc khi chọn CHAPTER."));
         }
 
         int count = request.Count.GetValueOrDefault(5);
@@ -138,7 +131,8 @@ public sealed class CreateQuizJobCommandHandler(
         {
             count,
             difficulty = request.Difficulty ?? "MEDIUM",
-            typeFilter = request.TypeFilter ?? ["MULTIPLE_CHOICE"]
+            typeFilter = request.TypeFilter ?? ["MULTIPLE_CHOICE"],
+            sourceChapterIds = chapterIds
         });
 
         AiGenerationJob job = new(
@@ -148,7 +142,7 @@ public sealed class CreateQuizJobCommandHandler(
             AiJobType.Quiz,
             sourceKind,
             request.SourceText,
-            request.SourceChapterId,
+            primaryChapterId,
             genParams,
             AiJobStatus.Pending);
 
@@ -221,10 +215,17 @@ public sealed class CreateFlashcardJobCommandHandler(
             return Result.Failure<AiJobDto>(new Error("INVALID_INPUT", "sourceKind không hợp lệ."));
         }
 
-        if (!request.SourceChapterId.HasValue)
+        List<Guid> fcChapterIds = (request.SourceChapterIds ?? [])
+            .Concat(request.SourceChapterId.HasValue ? [request.SourceChapterId.Value] : [])
+            .Distinct()
+            .ToList();
+
+        if (fcChapterIds.Count == 0 && string.IsNullOrWhiteSpace(request.SourceText))
         {
-            return Result.Failure<AiJobDto>(new Error("INVALID_INPUT", "sourceChapterId là bắt buộc để sinh flashcard cho chương."));
+            return Result.Failure<AiJobDto>(new Error("INVALID_INPUT", "Vui lòng chọn ít nhất một chương học hoặc nhập yêu cầu / văn bản nguồn."));
         }
+
+        Guid? fcPrimaryChapterId = fcChapterIds.Count > 0 ? fcChapterIds[0] : null;
 
         int count = request.Count.GetValueOrDefault(5);
         if (count < 1 || count > 30)
@@ -248,7 +249,8 @@ public sealed class CreateFlashcardJobCommandHandler(
 
         string genParams = JsonSerializer.Serialize(new
         {
-            count
+            count,
+            sourceChapterIds = fcChapterIds
         });
 
         AiGenerationJob job = new(
@@ -258,7 +260,7 @@ public sealed class CreateFlashcardJobCommandHandler(
             AiJobType.Flashcard,
             sourceKind,
             request.SourceText,
-            request.SourceChapterId,
+            fcPrimaryChapterId,
             genParams,
             AiJobStatus.Pending);
 

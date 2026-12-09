@@ -21,7 +21,9 @@ public sealed class NotificationRepository(
         IQueryable<NotificationItem> query = dbContext.Notifications
             .AsNoTracking()
             .Include(n => n.Announcement)
-            .Where(n => n.RecipientUserId == recipientUserId && n.DeletedAt == null);
+            .Where(n => n.RecipientUserId == recipientUserId
+                && n.DeletedAt == null
+                && !n.PayloadJson.Contains("\"subtype\":\"NEW_MESSAGE\""));
 
         if (unreadOnly)
         {
@@ -46,7 +48,12 @@ public sealed class NotificationRepository(
         {
             return await dbContext.Notifications
                 .AsNoTracking()
-                .CountAsync(n => n.RecipientUserId == recipientUserId && n.DeletedAt == null && n.ReadAt == null, ct)
+                .CountAsync(
+                    n => n.RecipientUserId == recipientUserId
+                        && n.DeletedAt == null
+                        && n.ReadAt == null
+                        && !n.PayloadJson.Contains("\"subtype\":\"NEW_MESSAGE\""),
+                    ct)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

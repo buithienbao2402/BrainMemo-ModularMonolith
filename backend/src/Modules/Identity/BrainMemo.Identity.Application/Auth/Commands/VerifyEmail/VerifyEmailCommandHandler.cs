@@ -1,5 +1,6 @@
 using BrainMemo.BuildingBlocks.Abstractions.Cqrs;
 using BrainMemo.Identity.Application.Abstractions;
+using BrainMemo.Identity.Contracts.Events;
 using BrainMemo.Identity.Domain.Entities;
 using BrainMemo.Identity.Domain.Enums;
 using BrainMemo.SharedKernel.Results;
@@ -10,7 +11,8 @@ namespace BrainMemo.Identity.Application.Auth.Commands.VerifyEmail;
 internal sealed class VerifyEmailCommandHandler(
     IIdentityAuthRepository authRepository,
     ITokenCryptoService tokenCryptoService,
-    IClock clock) : ICommandHandler<VerifyEmailCommand>
+    IClock clock,
+    IPostCommitEventQueue? postCommitEvents = null) : ICommandHandler<VerifyEmailCommand>
 {
     private const string InvalidTokenMessage = "Liên kết hoặc mã xác thực không hợp lệ hoặc đã hết hạn.";
 
@@ -42,6 +44,15 @@ internal sealed class VerifyEmailCommandHandler(
             return new Error(ErrorCodes.TokenInvalidOrExpired, InvalidTokenMessage);
         }
 
-        return user.VerifyEmail(utcNow);
+        Result verifyResult = user.VerifyEmail(utcNow);
+        if (verifyResult.IsSuccess)
+        {
+            postCommitEvents?.Enqueue(new EmailVerified(
+                UuidV7.NewGuid(utcNow),
+                utcNow,
+                user.Id));
+        }
+
+        return verifyResult;
     }
 }

@@ -22,7 +22,7 @@ export type MyCoursesRelation = 'OWNED' | 'ENROLLED_ACTIVE';
 /**
  * Fetch a single course by ID (FR-CRS-02).
  */
-export function useCourseQuery(courseId: string) {
+export function useCourseQuery(courseId: string, options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: queryKeys.courses.detail(courseId),
     queryFn: async (): Promise<CourseDto> => {
@@ -34,7 +34,7 @@ export function useCourseQuery(courseId: string) {
         })
       );
     },
-    enabled: Boolean(courseId),
+    enabled: Boolean(courseId) && (options?.enabled ?? true),
   });
 }
 
@@ -366,20 +366,129 @@ export interface CourseOverviewData {
  */
 export function useCourseOverviewQuery(
   courseId: string,
-  timeRange: 'THIS_WEEK' | 'THIS_MONTH' | 'ALL_TIME' = 'ALL_TIME'
+  timeRange: 'THIS_WEEK' | 'THIS_MONTH' | 'ALL_TIME' = 'ALL_TIME',
+  options?: { enabled?: boolean }
 ) {
   return useQuery({
     queryKey: queryKeys.courses.overview(courseId, timeRange),
     queryFn: async (): Promise<CourseOverviewData> => {
       try {
-        return await unwrapApi(
+        const overview = await unwrapApi(
           apiClient.GET('/courses/{courseId}/overview' as any, {
             params: {
               path: { courseId },
               query: { timeRange },
             },
           } as any)
-        );
+        ) as CourseOverviewData;
+
+        if ((overview?.ranking?.byStudents?.totalCourses ?? 0) === 0) {
+          try {
+            const rankingRes = await unwrapApi(
+              apiClient.GET('/courses/{courseId}/ranking' as any, {
+                params: { path: { courseId } },
+              } as any)
+            ) as any;
+
+            if (rankingRes) {
+              const totalCourses = rankingRes.totalEligibleCourses ?? 0;
+              const learnerRank = rankingRes.learnerRank ?? 0;
+              const nominationRank = rankingRes.nominationRank ?? 0;
+              const reviewRank = rankingRes.reviewRank ?? 0;
+              const calcPct = (rank: number, total: number) =>
+                rank > 0 && total > 0 ? Math.max(1, Math.round((rank / total) * 100)) : 0;
+
+              overview.stats = {
+                ...overview.stats,
+                systemRank: learnerRank,
+              };
+              overview.ranking = {
+                timeRange,
+                byStudents: {
+                  rank: learnerRank,
+                  totalCourses,
+                  percentileTop: calcPct(learnerRank, totalCourses),
+                  classSize: overview.ranking?.byStudents?.classSize ?? rankingRes.learnerCount ?? 0,
+                },
+                byRecommendations: {
+                  rank: nominationRank,
+                  totalCourses,
+                  isTop3: nominationRank > 0 && nominationRank <= 3,
+                  totalRecommendations:
+                    overview.ranking?.byRecommendations?.totalRecommendations ??
+                    rankingRes.nominationCount ??
+                    0,
+                },
+                byRatings: {
+                  rank: reviewRank,
+                  totalCourses,
+                  percentileTop: calcPct(reviewRank, totalCourses),
+                  ratingsCount:
+                    overview.ranking?.byRatings?.ratingsCount ?? rankingRes.reviewCount ?? 0,
+                  averageRating: overview.ranking?.byRatings?.averageRating ?? 0,
+                },
+              };
+            }
+          } catch {
+            // Course may not be in discovery read-model yet
+          }
+        }
+
+        if ((overview?.pendingRequests?.length ?? 0) === 0) {
+          try {
+            const pendingRes = await unwrapApi(
+              apiClient.GET('/courses/{courseId}/enrollments', {
+                params: {
+                  path: { courseId },
+                  query: { status: 'PENDING_APPROVAL', page: 1, pageSize: 10 },
+                },
+              })
+            ) as any;
+            if (pendingRes?.items?.length) {
+              overview.pendingRequests = pendingRes.items.map((item: any) => ({
+                id: item.requestId || item.id,
+                studentName: item.user?.displayName || 'Học viên',
+                studentEmail: item.user?.email || '',
+                studentInitials: (item.user?.displayName || 'H').slice(0, 2).toUpperCase(),
+                requestedAt: item.statusChangedAt
+                  ? new Date(item.statusChangedAt).toLocaleDateString('vi-VN')
+                  : '',
+              }));
+            }
+          } catch {
+            // Ignore if enrollments not accessible
+          }
+        }
+
+        if ((overview?.reports?.length ?? 0) === 0) {
+          try {
+            const reportsRes = await unwrapApi(
+              apiClient.GET('/courses/{courseId}/reports' as any, {
+                params: { path: { courseId } },
+              } as any)
+            ) as any[];
+            if (Array.isArray(reportsRes) && reportsRes.length > 0) {
+              overview.reports = reportsRes.map((r: any) => {
+                const dateStr = r.createdAt
+                  ? new Date(r.createdAt).toLocaleDateString('vi-VN')
+                  : '';
+                return {
+                  id: r.id,
+                  targetType: r.targetType === 'COMMENT' ? 'Bình luận' : 'Khóa học',
+                  excerpt: r.description || r.reason || '',
+                  reason: r.reason || '',
+                  status: r.status || 'PENDING',
+                  reportedDate: dateStr,
+                  createdAt: dateStr,
+                };
+              });
+            }
+          } catch {
+            // Ignore if reports not accessible
+          }
+        }
+
+        return overview;
       } catch (err) {
         // Fallback for real backend where /overview is not a standalone route,
         // but composed of GET /courses/{courseId} and GET /courses/{courseId}/stats
@@ -400,6 +509,24 @@ export function useCourseOverviewQuery(
           // ignore if stats fails (e.g. not owner)
         }
 
+        let rankingRes: any = null;
+        try {
+          rankingRes = await unwrapApi(
+            apiClient.GET('/courses/{courseId}/ranking' as any, {
+              params: { path: { courseId } },
+            } as any)
+          );
+        } catch {
+          // Course may not be in discovery read-model yet (e.g. draft/private)
+        }
+
+        const totalCourses = rankingRes?.totalEligibleCourses ?? 0;
+        const learnerRank = rankingRes?.learnerRank ?? 0;
+        const nominationRank = rankingRes?.nominationRank ?? 0;
+        const reviewRank = rankingRes?.reviewRank ?? 0;
+        const calcPercentileTop = (rank: number, total: number) =>
+          rank > 0 && total > 0 ? Math.max(1, Math.round((rank / total) * 100)) : 0;
+
         const courseObj = course as any;
         return {
           course,
@@ -408,39 +535,39 @@ export function useCourseOverviewQuery(
             activeLearnersChangeWeekly: 0,
             completedLearners: stats?.completedLearners ?? 0,
             completionRatePercent: stats?.completionRate ?? 0,
-            completionTargetPercent: 80,
+            completionTargetPercent: 0,
             totalChapters: stats?.chapterCount ?? courseObj?.chapterCount ?? 0,
             publishedChapters: stats?.chapterCount ?? courseObj?.chapterCount ?? 0,
             draftChapters: 0,
             totalComments: stats?.commentCount ?? 0,
             newCommentsCount: 0,
-            avgResponseTimeHours: 2.5,
+            avgResponseTimeHours: 0,
             totalRatings: courseObj?.ratingCount ?? 0,
-            averageRating: courseObj?.ratingAvg ?? 5.0,
-            fiveStarPercentage: 95,
-            totalRecommendations: stats?.nominationCount ?? 0,
-            systemRank: 1,
+            averageRating: courseObj?.ratingAvg ?? 0,
+            fiveStarPercentage: 0,
+            totalRecommendations: stats?.nominationCount ?? rankingRes?.nominationCount ?? 0,
+            systemRank: learnerRank,
           },
           ranking: {
             timeRange,
             byStudents: {
-              rank: 1,
-              totalCourses: 10,
-              percentileTop: 10,
-              classSize: stats?.activeLearners ?? courseObj?.learnerCount ?? 0,
+              rank: learnerRank,
+              totalCourses,
+              percentileTop: calcPercentileTop(learnerRank, totalCourses),
+              classSize: stats?.activeLearners ?? rankingRes?.learnerCount ?? courseObj?.learnerCount ?? 0,
             },
             byRecommendations: {
-              rank: 1,
-              totalCourses: 10,
-              isTop3: true,
-              totalRecommendations: stats?.nominationCount ?? 0,
+              rank: nominationRank,
+              totalCourses,
+              isTop3: nominationRank > 0 && nominationRank <= 3,
+              totalRecommendations: stats?.nominationCount ?? rankingRes?.nominationCount ?? 0,
             },
             byRatings: {
-              rank: 1,
-              totalCourses: 10,
-              percentileTop: 5,
-              ratingsCount: course.ratingCount ?? 0,
-              averageRating: course.ratingAvg ?? 5.0,
+              rank: reviewRank,
+              totalCourses,
+              percentileTop: calcPercentileTop(reviewRank, totalCourses),
+              ratingsCount: course.ratingCount ?? rankingRes?.reviewCount ?? 0,
+              averageRating: course.ratingAvg ?? 0,
             },
           },
           pendingSubmissions: [],
@@ -449,7 +576,7 @@ export function useCourseOverviewQuery(
         };
       }
     },
-    enabled: Boolean(courseId),
+    enabled: Boolean(courseId) && (options?.enabled ?? true),
   });
 }
 
@@ -462,15 +589,17 @@ export function useApproveEnrollmentRequestMutation(courseId: string) {
   return useMutation({
     mutationFn: async (requestId: string): Promise<void> => {
       return unwrapApi(
-        apiClient.POST('/courses/{courseId}/enrollment-requests/{requestId}/approve' as any, {
+        apiClient.POST('/courses/{courseId}/enrollment-requests/{requestId}/decision', {
           params: {
             path: { courseId, requestId },
           },
-        } as any)
+          body: { decision: 'ACCEPTED' },
+        })
       );
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.courses.overview(courseId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.courses.students(courseId) });
     },
   });
 }
@@ -484,15 +613,17 @@ export function useRejectEnrollmentRequestMutation(courseId: string) {
   return useMutation({
     mutationFn: async (requestId: string): Promise<void> => {
       return unwrapApi(
-        apiClient.POST('/courses/{courseId}/enrollment-requests/{requestId}/reject' as any, {
+        apiClient.POST('/courses/{courseId}/enrollment-requests/{requestId}/decision', {
           params: {
             path: { courseId, requestId },
           },
-        } as any)
+          body: { decision: 'REJECTED' },
+        })
       );
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.courses.overview(courseId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.courses.students(courseId) });
     },
   });
 }
@@ -747,6 +878,40 @@ export function useUnpublishCourseMutation(courseId: string) {
       );
     },
     onSuccess: (updated) => {
+      queryClient.setQueryData(queryKeys.courses.detail(courseId), updated);
+      queryClient.invalidateQueries({ queryKey: queryKeys.courses.all });
+    },
+  });
+}
+
+export function useUnpublishAnyCourseMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (courseId: string): Promise<CourseDto> => {
+      return unwrapApi(
+        apiClient.POST('/courses/{courseId}/unpublish', {
+          params: { path: { courseId } },
+        })
+      );
+    },
+    onSuccess: (updated, courseId) => {
+      queryClient.setQueryData(queryKeys.courses.detail(courseId), updated);
+      queryClient.invalidateQueries({ queryKey: queryKeys.courses.all });
+    },
+  });
+}
+
+export function useSubmitAnyCourseReviewMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (courseId: string): Promise<CourseDto> => {
+      return unwrapApi(
+        apiClient.POST('/courses/{courseId}/submit-review', {
+          params: { path: { courseId } },
+        })
+      );
+    },
+    onSuccess: (updated, courseId) => {
       queryClient.setQueryData(queryKeys.courses.detail(courseId), updated);
       queryClient.invalidateQueries({ queryKey: queryKeys.courses.all });
     },

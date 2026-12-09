@@ -100,6 +100,7 @@ services:
       retries: 10
 
   webapi:
+    image: brainmemo-webapi:${IMAGE_TAG:-latest}
     build:
       context: ../backend
       dockerfile: Dockerfile
@@ -109,38 +110,9 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
-    env_file:
-      - path: ../.env
-        required: false
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
       ASPNETCORE_HTTP_PORTS: "8080"
-      ConnectionStrings__Default: "${DOCKER_CONNECTION_STRING:-Server=${MYSQL_HOST:-mysql};Port=${MYSQL_INTERNAL_PORT:-3306};Database=${MYSQL_DATABASE:-brainmemo_lms};User=${MYSQL_USER:-brainmemo};Password=${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env or environment};SslMode=${MYSQL_SSL_MODE:-None};AllowPublicKeyRetrieval=${MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL:-True};}"
-      Jwt__Issuer: ${Jwt__Issuer:-brainmemo-api}
-      Jwt__Audience: ${Jwt__Audience:-brainmemo-web}
-      Jwt__SigningKey: ${Jwt__SigningKey:?Set Jwt__SigningKey (at least 32 chars) in .env or environment}
-      Jwt__AccessTokenMinutes: ${Jwt__AccessTokenMinutes:-30}
-      Jwt__RefreshTokenDays: ${Jwt__RefreshTokenDays:-14}
-      S3__Endpoint: ${DOCKER_S3_ENDPOINT:-http://minio:9000}
-      S3__AccessKey: ${S3__AccessKey:?Set S3__AccessKey in .env or environment}
-      S3__SecretKey: ${S3__SecretKey:?Set S3__SecretKey in .env or environment}
-      S3__Bucket: ${S3__Bucket:-brainmemo-media}
-      S3__Region: ${S3__Region:-auto}
-      S3__ForcePathStyle: ${S3__ForcePathStyle:-true}
-      Smtp__Host: ${DOCKER_SMTP_HOST:-mailpit}
-      Smtp__Port: ${Smtp__Port:-1025}
-      Smtp__UseSsl: ${Smtp__UseSsl:-false}
-      Smtp__From: ${Smtp__From:-noreply@brainmemo.local}
-      Smtp__FromName: ${Smtp__FromName:-BrainMemo LMS}
-      Smtp__Username: ${Smtp__Username:-}
-      Smtp__Password: ${Smtp__Password:-}
-      GoogleAuth__ClientId: ${GoogleAuth__ClientId:-}
-      GoogleAuth__ClientSecret: ${GoogleAuth__ClientSecret:-}
-      Llm__Provider: ${Llm__Provider:-gemini}
-      Llm__ApiKey: ${Llm__ApiKey:-}
-      Llm__Model: ${Llm__Model:-gemini-2.5-flash}
-      Cors__AllowedOrigins: ${Cors__AllowedOrigins:-http://localhost,http://localhost:5173}
-      Swagger__Enabled: ${Swagger__Enabled:-false}
     networks:
       - brainmemo_net
     healthcheck:
@@ -151,12 +123,14 @@ services:
       start_period: 15s
 
   frontend:
+    image: brainmemo-frontend:${IMAGE_TAG:-latest}
     build:
       context: ..
       dockerfile: frontend/Dockerfile
       args:
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api/v1}
         VITE_USE_MOCK: ${VITE_USE_MOCK:-false}
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
     restart: unless-stopped
     networks:
       - brainmemo_net
@@ -168,7 +142,12 @@ services:
       start_period: 5s
 
   nginx:
-    image: nginx:1.27-alpine
+    image: brainmemo-nginx:${IMAGE_TAG:-latest}
+    build:
+      context: ./nginx
+      dockerfile: Dockerfile
+      args:
+        NGINX_CONF: nginx.conf
     restart: unless-stopped
     depends_on:
       webapi:
@@ -177,8 +156,6 @@ services:
         condition: service_healthy
     ports:
       - "${NGINX_HTTP_PORT:-80}:80"
-    volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
     networks:
       - brainmemo_net
     healthcheck:

@@ -2530,6 +2530,7 @@ export interface components {
             };
             ratingAvg?: number | null;
             ratingCount?: number;
+            learnerCount?: number;
         };
         CourseCard: {
             /** Format: uuid */
@@ -2546,6 +2547,7 @@ export interface components {
             ratingCount?: number;
             nominationCount?: number;
             progressPercent?: number | null;
+            chapterCount?: number;
         };
         CourseStats: {
             activeLearners?: number;

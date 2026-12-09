@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { useToast } from '@/shared/ui';
 import { useMyProfileQuery, useUpdateMyProfileMutation } from '../api/profileApi';
@@ -10,6 +10,12 @@ export function PrivacySettingsPage() {
 
   const [showCourseList, setShowCourseList] = useState(profile?.showCourseList ?? true);
   const [lastSync, setLastSync] = useState('Vừa xong');
+
+  useEffect(() => {
+    if (profile?.showCourseList !== undefined) {
+      setShowCourseList(profile.showCourseList);
+    }
+  }, [profile?.showCourseList]);
 
   const handleToggle = async (val: boolean) => {
     setShowCourseList(val);

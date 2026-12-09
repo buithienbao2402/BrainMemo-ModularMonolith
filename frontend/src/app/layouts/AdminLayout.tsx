@@ -6,6 +6,7 @@ import {
   Menu,
   ScrollText,
   Server,
+  ShieldCheck,
   User,
   UserCog,
   X,
@@ -13,9 +14,11 @@ import {
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, Outlet } from 'react-router-dom';
+import { useAdminCourseReviewQueue } from '@/features/moderation/api/moderationApi';
 import { useAuth } from '@/shared/hooks';
 import { cn } from '@/shared/lib/utils';
 import { Button } from '@/shared/ui';
+import { BrandLogo } from './BrandLogo';
 import { NotificationBellLink } from './NotificationBellLink';
 
 interface AdminNavItem {
@@ -28,6 +31,7 @@ interface AdminNavItem {
 
 const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { to: '/admin', label: 'Tổng quan', labelKey: 'admin.nav.overview', icon: LayoutGrid, end: true },
+  { to: '/admin/course-reviews', label: 'Kiểm duyệt khóa học', labelKey: 'admin.nav.courseReviews', icon: ShieldCheck, end: false },
   { to: '/admin/reports', label: 'Hàng đợi báo cáo', labelKey: 'admin.nav.reportsQueue', icon: Flag, end: false },
   { to: '/admin/users', label: 'Quản lý tài khoản', labelKey: 'admin.nav.users', icon: UserCog, end: true },
   { to: '/admin/courses', label: 'Quản lý khóa học', labelKey: 'admin.nav.courses', icon: GraduationCap, end: true },
@@ -36,21 +40,22 @@ const ADMIN_NAV_ITEMS: AdminNavItem[] = [
 
 function AdminSidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useTranslation();
+  const { data: reviewQueueData } = useAdminCourseReviewQueue({
+    status: 'PENDING_APPROVAL',
+    page: 1,
+    pageSize: 1,
+  });
+  const pendingCount =
+    reviewQueueData?.meta?.total ??
+    reviewQueueData?.totalCount ??
+    reviewQueueData?.items?.length ??
+    0;
 
   return (
     <div className="flex h-full flex-col bg-[#141419] text-zinc-200 border-r border-[#202029]">
       {/* Brand Header */}
       <div className="flex h-16 items-center justify-between border-b border-[#202029] px-5">
-        <Link
-          to="/admin"
-          onClick={onNavigate}
-          className="inline-flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg group"
-        >
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#ea580c] to-[#f97316] text-white font-bold text-base font-serif shadow-sm shadow-orange-500/20">
-            B
-          </span>
-          <span className="font-serif text-base font-bold text-white tracking-tight">BrainMemo</span>
-        </Link>
+        <BrandLogo to={null} appearance="dark" showSubtitle={false} imgClassName="h-7 w-auto" />
         <span className="rounded-md border border-[#f97316]/40 bg-[#f97316]/10 px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-[#f97316]">
           ADMIN
         </span>
@@ -83,6 +88,11 @@ function AdminSidebarContent({ onNavigate }: { onNavigate?: () => void }) {
             >
               <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{item.label}</span>
+              {item.to === '/admin/course-reviews' && pendingCount > 0 && (
+                <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500/20 px-1.5 text-[11px] font-bold text-amber-400">
+                  {pendingCount}
+                </span>
+              )}
             </NavLink>
           );
         })}
@@ -96,7 +106,7 @@ function AdminSidebarContent({ onNavigate }: { onNavigate?: () => void }) {
               <span className="w-1.5 h-1.5 rounded-full bg-[#10b981]" />
               <span>Máy chủ vận hành</span>
             </div>
-            <div className="text-[10px] text-zinc-500 pl-3">Online • 99.98% SLA</div>
+            <div className="text-[10px] text-zinc-500 pl-3">Hệ thống quản trị</div>
           </div>
           <Server className="w-4 h-4 text-zinc-500" />
         </div>
@@ -119,7 +129,7 @@ export function AdminLayout() {
   const { user, profile, unreadCount } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
 
-  const adminName = profile?.displayName?.trim() || user?.email || 'Nguyễn Hoàng Anh';
+  const adminName = profile?.displayName?.trim() || user?.email || 'Quản trị viên';
 
   React.useEffect(() => {
     if (!mobileMenuOpen) {
@@ -184,7 +194,11 @@ export function AdminLayout() {
           </div>
 
           <div className="flex items-center gap-5">
-            <NotificationBellLink unreadCount={unreadCount} />
+            <NotificationBellLink
+              unreadCount={unreadCount}
+              className="border border-zinc-500/90 bg-[#1d1d26] text-zinc-100 hover:border-zinc-300 hover:bg-[#272734] hover:text-white focus-visible:ring-offset-[#141419] forced-colors:border-[ButtonText] forced-colors:text-[ButtonText]"
+              badgeClassName="ring-[#141419]"
+            />
             
             {/* Admin Profile Widget */}
             <div className="flex items-center gap-3 pl-2">

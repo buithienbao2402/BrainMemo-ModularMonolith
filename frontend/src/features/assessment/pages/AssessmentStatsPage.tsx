@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/shared/ui';
 import { useToast } from '@/shared/ui/toastContext';
+import { getAccessToken } from '@/shared/api';
 import {
   useAssessmentStats,
 } from '../api/assessmentApi';
@@ -25,9 +26,10 @@ export function AssessmentStatsPage() {
     setIsExporting(true);
     try {
       // Direct file download using browser fetch & blob
+      const token = getAccessToken();
       const res = await fetch(`/api/v1/courses/${courseId}/assessment/export?format=xlsx&scope=${scope}`, {
         headers: {
-          Authorization: `Bearer ${localStorage.getItem('brainmemo_auth_token') || ''}`,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
       });
 
@@ -195,20 +197,34 @@ export function AssessmentStatsPage() {
           </div>
 
           <div className="grid grid-cols-5 gap-3 pt-4">
-            {scoreDistribution.map((range) => {
-              const maxPct = Math.max(...scoreDistribution.map((d) => d.percentage), 10);
-              const heightPct = Math.max(12, (range.percentage / maxPct) * 100);
+            {scoreDistribution.map((range, idx) => {
+              const label = range.rangeLabel ?? range.range ?? `Khoảng ${idx + 1}`;
+              const totalInDist = scoreDistribution.reduce((s, r) => s + r.count, 0);
+              const pct =
+                range.percentage ??
+                (totalInDist > 0 ? Math.round((range.count / totalInDist) * 100) : 0);
+              const maxPct = Math.max(
+                ...scoreDistribution.map(
+                  (d) =>
+                    d.percentage ??
+                    (totalInDist > 0 ? Math.round((d.count / totalInDist) * 100) : 0)
+                ),
+                10
+              );
+              const heightPct = Math.max(12, (pct / maxPct) * 100);
+              const minS = range.minScore ?? idx * 2;
+              const maxS = range.maxScore ?? (idx + 1) * 2;
 
               let barBg = 'bg-primary/70';
-              if (range.maxScore <= 4) barBg = 'bg-destructive/80';
-              else if (range.maxScore <= 6) barBg = 'bg-amber-500/80';
-              else if (range.minScore >= 8) barBg = 'bg-emerald-500/80';
+              if (maxS <= 4) barBg = 'bg-destructive/80';
+              else if (maxS <= 6) barBg = 'bg-amber-500/80';
+              else if (minS >= 8) barBg = 'bg-emerald-500/80';
 
               return (
-                <div key={range.rangeLabel} className="flex flex-col items-center gap-2">
+                <div key={label} className="flex flex-col items-center gap-2">
                   <div className="w-full h-40 bg-muted/30 rounded-lg p-2 flex flex-col justify-end items-center relative overflow-hidden">
                     <span className="text-xs font-bold text-foreground mb-1 z-10">
-                      {range.count} hv ({range.percentage.toFixed(0)}%)
+                      {range.count} hv ({pct.toFixed(0)}%)
                     </span>
                     <div
                       className={`w-full rounded-md transition-all duration-500 ${barBg}`}
@@ -216,7 +232,7 @@ export function AssessmentStatsPage() {
                     />
                   </div>
                   <span className="text-xs font-mono font-semibold text-muted-foreground text-center">
-                    {range.rangeLabel}
+                    {label}
                   </span>
                 </div>
               );
@@ -270,7 +286,9 @@ export function AssessmentStatsPage() {
                     </div>
 
                     <div className="flex items-center justify-between text-xs text-muted-foreground pt-1">
-                      <span>Đạt: {clo.passedStudents} / {clo.totalStudents} học viên</span>
+                      <span>
+                        Đạt: {clo.passedStudents ?? 0} / {clo.totalStudents ?? totalStudents} học viên
+                      </span>
                       <span className={isPassed ? 'text-emerald-600 font-semibold' : 'text-destructive font-semibold'}>
                         {isPassed ? 'ĐẠT CHUẨN' : 'CHƯA ĐẠT'}
                       </span>
@@ -310,29 +328,34 @@ export function AssessmentStatsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {hardestQuestions.map((q) => (
+                  {hardestQuestions.map((q) => {
+                    const errRate = q.errorRate ?? q.failureRate ?? 0;
+                    const avgScore = q.averageScore ?? 0;
+                    const maxPts = q.maxPoints ?? 10;
+                    return (
                     <tr key={q.questionId} className="hover:bg-muted/30 transition-colors">
                       <td className="py-3.5 px-4 font-medium text-foreground max-w-md">
                         <div className="line-clamp-2">{q.stem}</div>
                       </td>
                       <td className="py-3.5 px-4">
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-                          {q.questionType}
+                          {q.questionType || 'QUIZ'}
                         </span>
                       </td>
                       <td className="py-3.5 px-4 text-center font-mono text-xs text-muted-foreground">
-                        {q.totalAttempts}
+                        {q.totalAttempts ?? 0}
                       </td>
                       <td className="py-3.5 px-4 text-center font-mono text-xs font-semibold text-foreground">
-                        {q.averageScore.toFixed(1)} / {q.maxPoints}
+                        {avgScore.toFixed(1)} / {maxPts}
                       </td>
                       <td className="py-3.5 px-4 text-center">
                         <span className="inline-flex items-center text-xs font-bold text-destructive bg-destructive/10 px-2 py-0.5 rounded-full font-mono">
-                          {q.errorRate.toFixed(1)}%
+                          {errRate.toFixed(1)}%
                         </span>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -347,13 +370,18 @@ export function AssessmentStatsPage() {
               Phân phối xếp loại học lực toàn khóa
             </h2>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-              {levelDistribution.map((lvl) => (
-                <div key={lvl.classification} className="border border-border rounded-lg p-3 text-center bg-muted/10 space-y-1">
-                  <span className="text-xs font-semibold text-muted-foreground block">{lvl.classification}</span>
+              {levelDistribution.map((lvl, idx) => {
+                const label = lvl.classification ?? lvl.level ?? `Mức ${idx + 1}`;
+                const totalLevels = levelDistribution.reduce((s, l) => s + l.count, 0);
+                const pct = lvl.percentage ?? (totalLevels > 0 ? (lvl.count / totalLevels) * 100 : 0);
+                return (
+                <div key={label} className="border border-border rounded-lg p-3 text-center bg-muted/10 space-y-1">
+                  <span className="text-xs font-semibold text-muted-foreground block">{label}</span>
                   <div className="text-xl font-extrabold text-foreground">{lvl.count}</div>
-                  <span className="text-[11px] text-muted-foreground">{lvl.percentage.toFixed(1)}%</span>
+                  <span className="text-[11px] text-muted-foreground">{pct.toFixed(1)}%</span>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

@@ -38,14 +38,17 @@ public sealed class GetQuizAttemptQueryHandler : IQueryHandler<GetQuizAttemptQue
         var answers = await _learningRepository.GetQuizAttemptAnswersAsync(attempt.Id, cancellationToken);
 
         bool maskAnswers = true;
+        bool allowReview = true;
         if (attempt.Status != "IN_PROGRESS")
         {
             var quizDefRes = _contentContract.GetPublishedQuizDefinition(attempt.QuizBlockId);
             string resultDisplay = quizDefRes.IsSuccess ? quizDefRes.Value.ResultDisplay : "AFTER_SUBMIT";
+            allowReview = quizDefRes.IsSuccess ? quizDefRes.Value.AllowReview : true;
 
-            if (resultDisplay.Equals("AFTER_SUBMIT", StringComparison.OrdinalIgnoreCase) ||
-                resultDisplay.Equals("AFTER_GRADING", StringComparison.OrdinalIgnoreCase) ||
-                resultDisplay.Equals("AFTER_EACH_ANSWER", StringComparison.OrdinalIgnoreCase))
+            if (allowReview &&
+                (resultDisplay.Equals("AFTER_SUBMIT", StringComparison.OrdinalIgnoreCase) ||
+                 resultDisplay.Equals("AFTER_GRADING", StringComparison.OrdinalIgnoreCase) ||
+                 resultDisplay.Equals("AFTER_EACH_ANSWER", StringComparison.OrdinalIgnoreCase)))
             {
                 maskAnswers = false;
             }
@@ -77,11 +80,23 @@ public sealed class GetQuizAttemptQueryHandler : IQueryHandler<GetQuizAttemptQue
                         selectedIds = selProp.EnumerateArray().Select(e => e.GetGuid()).ToList();
                     }
                     string? textAns = root.TryGetProperty("TextAnswer", out var txtProp) ? txtProp.GetString() : null;
+                    Dictionary<Guid, string>? matches = null;
+                    if (root.TryGetProperty("Matches", out var matchesProp) && matchesProp.ValueKind == JsonValueKind.Object)
+                    {
+                        matches = new Dictionary<Guid, string>();
+                        foreach (var prop in matchesProp.EnumerateObject())
+                        {
+                            if (Guid.TryParse(prop.Name, out Guid optKey))
+                            {
+                                matches[optKey] = prop.Value.GetString() ?? string.Empty;
+                            }
+                        }
+                    }
 
                     studentAnswerDto = new QuizStudentAnswerDto(
                         selectedIds,
                         textAns,
-                        null,
+                        matches,
                         maskAnswers ? null : ans.IsCorrect,
                         maskAnswers ? null : ans.PointsEarned,
                         ans.AnsweredAt);

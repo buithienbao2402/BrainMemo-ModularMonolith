@@ -37,7 +37,10 @@ public sealed class GetAiJobQueryHandler(
             job.ResultCount,
             job.ErrorMessage,
             job.CreatedAt,
-            job.CompletedAt));
+            job.CompletedAt,
+            job.ResultJson,
+            job.ModelName,
+            job.DurationMs));
     }
 }
 

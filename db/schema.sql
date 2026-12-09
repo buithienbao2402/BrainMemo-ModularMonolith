@@ -144,6 +144,7 @@ CREATE TABLE mod_report (
   reason_code          VARCHAR(30)   NOT NULL,
   description          TEXT          NULL,
   target_snapshot      TEXT          NULL,
+  ai_score             DECIMAL(5,4)  NULL DEFAULT NULL,
   status               ENUM('PENDING','ACCEPTED','REJECTED') NOT NULL DEFAULT 'PENDING',
   resolution_reason    VARCHAR(1000) NULL DEFAULT NULL,
   resolved_by_user_id  BINARY(16)    NULL DEFAULT NULL COMMENT 'logical ref idn_user.id (Admin)',
@@ -215,7 +216,8 @@ CREATE TABLE mod_audit_log (
   action        ENUM('REPORT_ACCEPTED','REPORT_REJECTED','COMMENT_DELETED','COMMENT_RESTORED',
                      'COURSE_HIDDEN','COURSE_RESTORED','COURSE_PERMANENTLY_DELETED',
                      'ACCOUNT_LOCKED_TEMPORARY','ACCOUNT_LOCKED_PERMANENT','ACCOUNT_UNLOCKED',
-                     'COURSE_PUBLISH_APPROVED','COURSE_PUBLISH_REJECTED') NOT NULL,
+                     'COURSE_PUBLISH_APPROVED','COURSE_PUBLISH_REJECTED',
+                     'ADMIN_ROLE_GRANTED','ADMIN_ROLE_REVOKED','COURSE_UNPUBLISHED') NOT NULL,
   object_type   ENUM('REPORT','COURSE','COMMENT','USER') NOT NULL,
   object_id     BINARY(16)    NOT NULL,
   object_label  VARCHAR(255)  NULL DEFAULT NULL,
@@ -500,6 +502,7 @@ CREATE TABLE cnt_question (
   origin           ENUM('MANUAL','AI') NOT NULL DEFAULT 'MANUAL',
   ai_job_id        BINARY(16)        NULL DEFAULT NULL COMMENT 'logical ref ai_generation_job.id',
   ai_item_no       SMALLINT UNSIGNED NULL DEFAULT NULL,
+  settings_json    TEXT              NULL DEFAULT NULL,
   created_at       DATETIME(3)       NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at       DATETIME(3)       NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
@@ -590,6 +593,7 @@ CREATE TABLE cnt_quiz_config (
   shuffle_questions BOOLEAN           NOT NULL DEFAULT FALSE,
   shuffle_options   BOOLEAN           NOT NULL DEFAULT FALSE,
   password_hash     VARCHAR(100)      NULL DEFAULT NULL,
+  allow_review      BOOLEAN           NOT NULL DEFAULT TRUE,
   updated_at        DATETIME(3)       NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (block_id),
   CONSTRAINT fk_cnt_quiz_config_block FOREIGN KEY (block_id) REFERENCES cnt_block (id) ON DELETE CASCADE,
@@ -647,6 +651,7 @@ CREATE TABLE cnt_quiz_exception (
   extra_minutes     SMALLINT UNSIGNED NULL DEFAULT NULL,
   extra_attempts    SMALLINT UNSIGNED NULL DEFAULT NULL,
   extended_close_at DATETIME(3)       NULL DEFAULT NULL,
+  reason            VARCHAR(200)      NULL DEFAULT NULL,
   created_at        DATETIME(3)       NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at        DATETIME(3)       NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
@@ -1021,6 +1026,9 @@ CREATE TABLE ai_generation_job (
   generation_params JSON         NOT NULL,
   status            ENUM('PENDING','RUNNING','COMPLETED','FAILED') NOT NULL DEFAULT 'PENDING',
   result_count      INT UNSIGNED NULL DEFAULT NULL,
+  result_json       MEDIUMTEXT   NULL DEFAULT NULL,
+  model_name        VARCHAR(100) NULL DEFAULT NULL,
+  duration_ms       INT UNSIGNED NULL DEFAULT NULL,
   error_message     VARCHAR(500) NULL DEFAULT NULL,
   started_at        DATETIME(3)  NULL DEFAULT NULL,
   completed_at      DATETIME(3)  NULL DEFAULT NULL,
@@ -1028,10 +1036,6 @@ CREATE TABLE ai_generation_job (
   PRIMARY KEY (id),
   KEY ix_ai_job_user (user_id, created_at),
   KEY ix_ai_job_status (status, created_at),
-  CONSTRAINT ck_ai_job_pasted CHECK ((source_kind = 'PASTED_TEXT') =
-      (source_text IS NOT NULL AND source_chapter_id IS NULL)),
-  CONSTRAINT ck_ai_job_chapter CHECK ((source_kind = 'CHAPTER') =
-      (source_chapter_id IS NOT NULL AND source_text IS NULL)),
   CONSTRAINT ck_ai_job_completed CHECK (status <> 'COMPLETED' OR (result_count IS NOT NULL AND completed_at IS NOT NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -1079,6 +1083,13 @@ CREATE TABLE msg_message (
   KEY ix_msg_message_conv_time (conversation_id, created_at),
   KEY ix_msg_message_unread (conversation_id, sender_user_id, read_at),
   CONSTRAINT fk_msg_message_conv FOREIGN KEY (conversation_id) REFERENCES msg_conversation (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE msg_user_block (
+  blocker_user_id BINARY(16)  NOT NULL,
+  blocked_user_id BINARY(16)  NOT NULL,
+  created_at      DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (blocker_user_id, blocked_user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- =======================================

@@ -315,6 +315,42 @@ public sealed class CourseRepository(CourseDbContext dbContext) : ICourseReposit
         return new PagedResult<CourseEntity>(items, page, pageSize, totalCount);
     }
 
+    public async Task<PagedResult<CourseEntity>> ListProfileEnrolledCoursesPagedAsync(
+        Guid userId,
+        bool includeNonPublic,
+        int page,
+        int pageSize,
+        CancellationToken ct = default)
+    {
+        IQueryable<Guid> enrolledCourseIds = dbContext.Enrollments
+            .Where(e => e.UserId == userId && e.Status == Domain.Enums.EnrollmentStatus.Active)
+            .Select(e => e.CourseId);
+
+        IQueryable<CourseEntity> query = dbContext.Courses
+            .Include(c => c.Tags)
+            .Where(c => enrolledCourseIds.Contains(c.Id)
+                        && c.DeletedAt == null
+                        && c.HiddenAt == null);
+
+        if (!includeNonPublic)
+        {
+            query = query.Where(c =>
+                c.PublishStatus == Domain.Enums.CoursePublishStatus.Published
+                && c.AccessMode == CourseAccessMode.Public);
+        }
+
+        query = query.OrderByDescending(c => c.CreatedAt);
+
+        int totalCount = await query.CountAsync(ct).ConfigureAwait(false);
+        List<CourseEntity> items = await query
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return new PagedResult<CourseEntity>(items, page, pageSize, totalCount);
+    }
+
     public async Task<PagedResult<CourseEntity>> ListMyOwnedCoursesPagedAsync(
         Guid userId,
         int page,
@@ -392,7 +428,7 @@ public sealed class CourseRepository(CourseDbContext dbContext) : ICourseReposit
     {
         IQueryable<CourseEntity> query = dbContext.Courses
             .Include(c => c.Tags)
-            .Where(c => c.DeletedAt == null && c.HiddenAt == null && c.AccessMode == CourseAccessMode.Public)
+            .Where(c => c.DeletedAt == null && c.HiddenAt == null && c.PublishStatus == BrainMemo.Course.Domain.Enums.CoursePublishStatus.Published && c.AccessMode == CourseAccessMode.Public)
             .OrderBy(c => c.Id);
 
         if (afterId.HasValue)
@@ -417,7 +453,8 @@ public sealed class CourseRepository(CourseDbContext dbContext) : ICourseReposit
             Tags: c.Tags.Select(t => t.Tag).ToArray(),
             Revision: c.Revision,
             CreatedAt: c.CreatedAt,
-            UpdatedAt: c.UpdatedAt)).ToList();
+            UpdatedAt: c.UpdatedAt,
+            CoverStorageKey: c.CoverStorageKey)).ToList();
 
         Guid? nextAfterId = items.Count > 0 ? items[^1].Id : null;
         return new Page<CourseSnapshotDto>(snapshots, nextAfterId, hasMore);

@@ -12,6 +12,8 @@ import {
   FileQuestion,
   ExternalLink,
   AlertCircle,
+  Calendar,
+  ListChecks,
 } from 'lucide-react';
 import {
   Button,
@@ -34,6 +36,22 @@ interface QuizBlockCardProps {
   maxAttempts?: number;
   passScorePercent?: number;
   hasPassword?: boolean;
+  questionCount?: number;
+  openAt?: string | null;
+  closeAt?: string | null;
+}
+
+function formatDateTime(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 export function QuizBlockCard({
@@ -45,6 +63,9 @@ export function QuizBlockCard({
   maxAttempts,
   passScorePercent = 70,
   hasPassword = false,
+  questionCount,
+  openAt,
+  closeAt,
 }: QuizBlockCardProps) {
   const navigate = useNavigate();
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
@@ -58,6 +79,12 @@ export function QuizBlockCard({
   const activeAttempt = attempts.find((a) => a.status === 'IN_PROGRESS');
   const attemptsCount = attempts.length;
   const isAttemptsExhausted = Boolean(maxAttempts && maxAttempts > 0 && attemptsCount >= maxAttempts && !activeAttempt);
+  const nowMs = Date.now();
+  const isBeforeOpen = Boolean(openAt && new Date(openAt).getTime() > nowMs);
+  const isAfterClose = Boolean(closeAt && new Date(closeAt).getTime() < nowMs);
+  const scoredAttempts = attempts.filter((a) => a.totalScore != null);
+  const latestScoredAttempt = scoredAttempts[scoredAttempts.length - 1];
+  const isActionDisabled = isStarting || isAttemptsExhausted || (!activeAttempt && (isBeforeOpen || isAfterClose));
 
   const handleStart = async (attemptPassword?: string) => {
     try {
@@ -108,7 +135,14 @@ export function QuizBlockCard({
           </div>
           <h3 className="text-base sm:text-lg font-bold text-foreground">{title}</h3>
           {description && (
-            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">{description}</p>
+            description.includes('<') ? (
+              <div
+                className="text-xs sm:text-sm text-muted-foreground leading-relaxed prose dark:prose-invert max-w-none [&_p]:my-0.5"
+                dangerouslySetInnerHTML={{ __html: description }}
+              />
+            ) : (
+              <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">{description}</p>
+            )
           )}
         </div>
 
@@ -118,7 +152,7 @@ export function QuizBlockCard({
             type="button"
             variant="primary"
             onClick={handleButtonClick}
-            disabled={isStarting || isAttemptsExhausted}
+            disabled={isActionDisabled}
             className="w-full sm:w-auto h-9 px-4 text-xs font-semibold gap-1.5 shadow-sm"
           >
             {isStarting ? (
@@ -128,6 +162,10 @@ export function QuizBlockCard({
                 <Play className="h-4 w-4 fill-current" />
                 Tiếp tục làm bài (Lần {attemptsCount})
               </>
+            ) : isBeforeOpen ? (
+              'Chưa đến giờ mở đề'
+            ) : isAfterClose ? (
+              'Đã quá hạn đóng đề'
             ) : isAttemptsExhausted ? (
               'Đã hết số lượt thi'
             ) : (
@@ -141,7 +179,17 @@ export function QuizBlockCard({
       </div>
 
       {/* Overview Info Badges */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+        <div className="rounded-xl border border-border/60 bg-muted/30 p-3 space-y-1">
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <ListChecks className="h-3.5 w-3.5 text-primary" />
+            <span>Số câu hỏi</span>
+          </div>
+          <p className="text-sm font-bold text-foreground">
+            {typeof questionCount === 'number' && questionCount > 0 ? `${questionCount} câu` : '—'}
+          </p>
+        </div>
+
         <div className="rounded-xl border border-border/60 bg-muted/30 p-3 space-y-1">
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <Clock className="h-3.5 w-3.5 text-primary" />
@@ -149,6 +197,26 @@ export function QuizBlockCard({
           </div>
           <p className="text-sm font-bold text-foreground">
             {timeLimitMinutes && timeLimitMinutes > 0 ? `${timeLimitMinutes} phút` : 'Không giới hạn'}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-border/60 bg-muted/30 p-3 space-y-1">
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Calendar className="h-3.5 w-3.5 text-primary" />
+            <span>Mở từ</span>
+          </div>
+          <p className="text-xs sm:text-sm font-bold text-foreground">
+            {openAt ? formatDateTime(openAt) : 'Mở ngay'}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-border/60 bg-muted/30 p-3 space-y-1">
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Calendar className="h-3.5 w-3.5 text-primary" />
+            <span>Đóng lúc</span>
+          </div>
+          <p className="text-xs sm:text-sm font-bold text-foreground">
+            {closeAt ? formatDateTime(closeAt) : 'Không giới hạn'}
           </p>
         </div>
 
@@ -170,15 +238,15 @@ export function QuizBlockCard({
           </p>
         </div>
 
-        <div className="rounded-xl border border-border/60 bg-muted/30 p-3 space-y-1">
+        <div className="rounded-xl border border-border/60 bg-muted/30 p-3 space-y-1 sm:col-span-2">
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <HelpCircle className="h-3.5 w-3.5 text-primary" />
-            <span>Điểm cao nhất</span>
+            <span>Điểm hiện tại</span>
           </div>
           <p className="text-sm font-bold text-foreground">
-            {attempts.length > 0
-              ? `${Math.max(...attempts.map((a) => a.totalScore ?? 0)).toFixed(1)} đ`
-              : 'Chưa có'}
+            {latestScoredAttempt
+              ? `${latestScoredAttempt.totalScore!.toFixed(1)} / ${latestScoredAttempt.maxScore.toFixed(1)} đ`
+              : 'Chưa có điểm'}
           </p>
         </div>
       </div>

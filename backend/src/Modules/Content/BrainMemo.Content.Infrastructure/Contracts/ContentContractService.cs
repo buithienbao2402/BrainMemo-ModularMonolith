@@ -202,9 +202,15 @@ public class ContentContractService(
         {
             IReadOnlyList<PublishedBlock> blocks = contentRepository.GetPublishedBlocksByChapterIdAsync(chapter.Id)
                 .GetAwaiter().GetResult();
+            IReadOnlyList<Block> workingBlocks = contentRepository.GetBlocksByChapterIdAsync(chapter.Id)
+                .GetAwaiter().GetResult();
+            var workingMap = workingBlocks.ToDictionary(w => w.Id);
 
             foreach (PublishedBlock b in blocks)
             {
+                workingMap.TryGetValue(b.BlockId, out Block? wb);
+                string blockTitle = !string.IsNullOrWhiteSpace(wb?.Title) ? wb.Title : chapter.Title;
+
                 if (b.BlockType == BlockType.Quiz)
                 {
                     IReadOnlyList<QuizQuestion> qq = contentRepository.GetQuizQuestionsAsync(b.BlockId).GetAwaiter().GetResult();
@@ -216,7 +222,7 @@ public class ContentContractService(
                         courseId,
                         chapter.Id,
                         "QUIZ",
-                        chapter.Title,
+                        blockTitle,
                         maxScore));
                 }
                 else if (b.BlockType == BlockType.Assignment)
@@ -229,7 +235,7 @@ public class ContentContractService(
                             courseId,
                             chapter.Id,
                             "ASSIGNMENT",
-                            chapter.Title,
+                            blockTitle,
                             ac.MaxPoints.Value));
                     }
                 }
@@ -239,6 +245,69 @@ public class ContentContractService(
         return Result.Success<IReadOnlyList<AssessableBlockDto>>(result);
     }
 
+    public Result<AssessableBlockDto?> GetAssessableBlockById(Guid courseId, Guid blockId)
+    {
+        IReadOnlyList<Chapter> chapters = contentRepository.ListChaptersByCourseIdAsync(courseId, includeDrafts: true)
+            .GetAwaiter().GetResult();
+
+        foreach (Chapter chapter in chapters)
+        {
+            IReadOnlyList<Block> workingBlocks = contentRepository.GetBlocksByChapterIdAsync(chapter.Id)
+                .GetAwaiter().GetResult();
+            Block? wb = workingBlocks.FirstOrDefault(b => b.Id == blockId);
+            if (wb is not null)
+            {
+                string title = !string.IsNullOrWhiteSpace(wb.Title) ? wb.Title : chapter.Title;
+                if (wb.BlockType == BlockType.Quiz)
+                {
+                    IReadOnlyList<QuizQuestion> qq = contentRepository.GetQuizQuestionsAsync(wb.Id).GetAwaiter().GetResult();
+                    IReadOnlyList<QuizRandomRule> qr = contentRepository.GetQuizRandomRulesAsync(wb.Id).GetAwaiter().GetResult();
+                    decimal maxScore = qq.Sum(q => q.Points) + qr.Sum(r => r.PickCount * r.PointsEach);
+                    return Result.Success<AssessableBlockDto?>(new AssessableBlockDto(wb.Id, courseId, chapter.Id, "QUIZ", title, maxScore));
+                }
+                if (wb.BlockType == BlockType.Assignment)
+                {
+                    AssignmentConfig? ac = contentRepository.GetAssignmentConfigAsync(wb.Id).GetAwaiter().GetResult();
+                    decimal maxScore = ac?.MaxPoints ?? 10m;
+                    return Result.Success<AssessableBlockDto?>(new AssessableBlockDto(wb.Id, courseId, chapter.Id, "ASSIGNMENT", title, maxScore));
+                }
+            }
+
+            IReadOnlyList<PublishedBlock> pubBlocks = contentRepository.GetPublishedBlocksByChapterIdAsync(chapter.Id)
+                .GetAwaiter().GetResult();
+            PublishedBlock? pb = pubBlocks.FirstOrDefault(b => b.BlockId == blockId);
+            if (pb is not null)
+            {
+                if (pb.BlockType == BlockType.Quiz)
+                {
+                    IReadOnlyList<QuizQuestion> qq = contentRepository.GetQuizQuestionsAsync(pb.BlockId).GetAwaiter().GetResult();
+                    IReadOnlyList<QuizRandomRule> qr = contentRepository.GetQuizRandomRulesAsync(pb.BlockId).GetAwaiter().GetResult();
+                    decimal maxScore = qq.Sum(q => q.Points) + qr.Sum(r => r.PickCount * r.PointsEach);
+                    return Result.Success<AssessableBlockDto?>(new AssessableBlockDto(pb.BlockId, courseId, chapter.Id, "QUIZ", chapter.Title, maxScore));
+                }
+                if (pb.BlockType == BlockType.Assignment)
+                {
+                    AssignmentConfig? ac = contentRepository.GetAssignmentConfigAsync(pb.BlockId).GetAwaiter().GetResult();
+                    decimal maxScore = ac?.MaxPoints ?? 10m;
+                    return Result.Success<AssessableBlockDto?>(new AssessableBlockDto(pb.BlockId, courseId, chapter.Id, "ASSIGNMENT", chapter.Title, maxScore));
+                }
+            }
+        }
+
+        return Result.Success<AssessableBlockDto?>(null);
+    }
+
+    private static string FormatQuestionType(QuestionType type) => type switch
+    {
+        QuestionType.MultipleChoice => "MULTIPLE_CHOICE",
+        QuestionType.TrueFalse => "TRUE_FALSE",
+        QuestionType.FillBlank => "FILL_BLANK",
+        QuestionType.Matching => "MATCHING",
+        QuestionType.ShortEssay => "SHORT_ESSAY",
+        QuestionType.Essay => "ESSAY",
+        _ => type.ToString().ToUpperInvariant(),
+    };
+
     public Result<QuizDefinitionDto> GetPublishedQuizDefinition(Guid quizBlockId)
     {
         QuizConfig? qc = contentRepository.GetQuizConfigAsync(quizBlockId).GetAwaiter().GetResult();
@@ -246,6 +315,10 @@ public class ContentContractService(
         {
             return Result.Failure<QuizDefinitionDto>(new Error("QUIZ_NOT_FOUND", "Quiz not found."));
         }
+
+        IReadOnlyList<QuizQuestion> qq = contentRepository.GetQuizQuestionsAsync(quizBlockId).GetAwaiter().GetResult();
+        IReadOnlyList<QuizRandomRule> qr = contentRepository.GetQuizRandomRulesAsync(quizBlockId).GetAwaiter().GetResult();
+        int questionCount = qq.Count + qr.Sum(r => r.PickCount);
 
         var dto = new QuizDefinitionDto(
             quizBlockId,
@@ -255,7 +328,11 @@ public class ContentContractService(
             qc.TimeLimitMinutes,
             qc.MaxAttempts,
             qc.ShuffleQuestions,
-            qc.ShuffleOptions);
+            qc.ShuffleOptions,
+            qc.AllowReview,
+            questionCount,
+            qc.OpenAt,
+            qc.CloseAt);
 
         return Result.Success(dto);
     }
@@ -293,7 +370,8 @@ public class ContentContractService(
             exception.UserId,
             exception.ExtraMinutes,
             exception.ExtraAttempts,
-            exception.ExtendedCloseAt);
+            exception.ExtendedCloseAt,
+            exception.Reason);
 
         return Result.Success<QuizExceptionDto?>(dto);
     }
@@ -355,7 +433,17 @@ public class ContentContractService(
 
     public Result<AssignmentDefinitionDto> GetAssignmentDefinition(Guid assignmentBlockId)
     {
-        return Result.Failure<AssignmentDefinitionDto>(new Error("NOT_IMPLEMENTED", "Assignment definitions will be implemented in T-S3-BE-02."));
+        AssignmentConfig? ac = contentRepository.GetAssignmentConfigAsync(assignmentBlockId).GetAwaiter().GetResult();
+        if (ac is null)
+        {
+            return Result.Failure<AssignmentDefinitionDto>(new Error("ASSIGNMENT_NOT_FOUND", "Bài tập không tồn tại."));
+        }
+
+        return Result.Success(new AssignmentDefinitionDto(
+            assignmentBlockId,
+            ac.DueAt,
+            ac.MaxPoints,
+            (int)ac.MaxFileSizeBytes));
     }
 
     public Result<IReadOnlyList<QuestionDetailDto>> GetQuestionsByIds(IReadOnlyList<Guid> ids, bool includeAnswerKey)
@@ -383,10 +471,16 @@ public class ContentContractService(
                 includeAnswerKey ? o.IsCorrect : null
             )).ToList();
 
+            string stemOut = q.Stem;
+            if (!includeAnswerKey && q.QuestionType == QuestionType.FillBlank)
+            {
+                stemOut = System.Text.RegularExpressions.Regex.Replace(stemOut, @"\{\{[^}]+\}\}", "{{blank}}");
+            }
+
             dtos.Add(new QuestionDetailDto(
                 q.Id,
-                q.QuestionType.ToString().ToUpperInvariant(),
-                q.Stem,
+                FormatQuestionType(q.QuestionType),
+                stemOut,
                 includeAnswerKey ? q.Explanation : null,
                 includeAnswerKey ? q.ReferenceAnswer : null,
                 q.DifficultyCode,
@@ -401,15 +495,164 @@ public class ContentContractService(
 
     public Result<PracticeQuestionDto> GetQuestionForPractice(Guid blockId)
     {
-        return Result.Failure<PracticeQuestionDto>(new Error("NOT_IMPLEMENTED", "Practice questions will be implemented in T-S3-BE-02."));
+        PublishedBlock? pb = contentRepository.GetPublishedBlockByIdAsync(blockId).GetAwaiter().GetResult();
+        if (pb is null || pb.BlockType != BlockType.Question || !pb.QuestionId.HasValue)
+        {
+            return Result.Failure<PracticeQuestionDto>(new Error("QUESTION_NOT_FOUND", "Không tìm thấy câu hỏi thực hành."));
+        }
+
+        Question? q = contentRepository.GetQuestionByIdAsync(pb.QuestionId.Value).GetAwaiter().GetResult();
+        if (q is null)
+        {
+            return Result.Failure<PracticeQuestionDto>(new Error("QUESTION_NOT_FOUND", "Câu hỏi không tồn tại."));
+        }
+
+        IReadOnlyList<QuestionOption> opts = contentRepository.GetQuestionOptionsAsync(q.Id).GetAwaiter().GetResult();
+        var practiceOpts = opts
+            .OrderBy(o => o.Position)
+            .Select(o => new PracticeOptionDto(o.Id, o.Position, o.Content, o.MatchContent, o.BlankNo))
+            .ToList();
+
+        string apiQuestionType = FormatQuestionType(q.QuestionType);
+        string safeStem = q.QuestionType == QuestionType.FillBlank
+            ? System.Text.RegularExpressions.Regex.Replace(q.Stem, @"\{\{[^}]+\}\}", "______")
+            : q.Stem;
+
+        List<string>? distractors = null;
+        if (!string.IsNullOrWhiteSpace(q.SettingsJson))
+        {
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(q.SettingsJson);
+                if (doc.RootElement.TryGetProperty("distractors", out var dProp) && dProp.ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    distractors = dProp.EnumerateArray()
+                        .Select(e => e.GetString())
+                        .Where(s => !string.IsNullOrWhiteSpace(s))
+                        .Cast<string>()
+                        .ToList();
+                }
+            }
+            catch { }
+        }
+
+        return Result.Success(new PracticeQuestionDto(
+            blockId,
+            q.Id,
+            apiQuestionType,
+            safeStem,
+            practiceOpts,
+            q.AllowMultiple,
+            q.DefaultPoints,
+            distractors));
     }
 
     public Result<PracticeResultDto> EvaluatePracticeAnswer(Guid blockId, AnswerPayload answer)
     {
-        return Result.Failure<PracticeResultDto>(new Error("NOT_IMPLEMENTED", "Practice evaluation will be implemented in T-S3-BE-02."));
+        PublishedBlock? pb = contentRepository.GetPublishedBlockByIdAsync(blockId).GetAwaiter().GetResult();
+        if (pb is null || pb.BlockType != BlockType.Question || !pb.QuestionId.HasValue)
+        {
+            return Result.Failure<PracticeResultDto>(new Error("QUESTION_NOT_FOUND", "Không tìm thấy câu hỏi thực hành."));
+        }
+
+        Question? q = contentRepository.GetQuestionByIdAsync(pb.QuestionId.Value).GetAwaiter().GetResult();
+        if (q is null)
+        {
+            return Result.Failure<PracticeResultDto>(new Error("QUESTION_NOT_FOUND", "Câu hỏi không tồn tại."));
+        }
+
+        IReadOnlyList<QuestionOption> opts = contentRepository.GetQuestionOptionsAsync(q.Id).GetAwaiter().GetResult();
+        bool isCorrect = false;
+
+        switch (q.QuestionType)
+        {
+            case QuestionType.MultipleChoice:
+            case QuestionType.TrueFalse:
+            {
+                HashSet<Guid> correctIds = opts.Where(o => o.IsCorrect).Select(o => o.Id).ToHashSet();
+                HashSet<Guid> selectedIds = (answer.SelectedOptionIds ?? []).ToHashSet();
+                isCorrect = correctIds.Count > 0 && correctIds.SetEquals(selectedIds);
+                break;
+            }
+            case QuestionType.FillBlank:
+            {
+                List<QuestionOption> blanks = opts.OrderBy(o => o.BlankNo ?? o.Position).ToList();
+                string[] submittedParts = (answer.TextAnswer ?? string.Empty).Split(';');
+                if (blanks.Count > 0)
+                {
+                    HashSet<int> caseSensitiveBlanks = [];
+                    if (!string.IsNullOrWhiteSpace(q.SettingsJson))
+                    {
+                        try
+                        {
+                            using var doc = System.Text.Json.JsonDocument.Parse(q.SettingsJson);
+                            if (doc.RootElement.TryGetProperty("caseSensitiveBlanks", out var csProp) && csProp.ValueKind == System.Text.Json.JsonValueKind.Array)
+                            {
+                                foreach (var el in csProp.EnumerateArray())
+                                {
+                                    if (el.TryGetInt32(out int bNo)) caseSensitiveBlanks.Add(bNo);
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+
+                    isCorrect = true;
+                    for (int i = 0; i < blanks.Count; i++)
+                    {
+                        string expected = blanks[i].Content.Trim();
+                        string actual = i < submittedParts.Length ? submittedParts[i].Trim() : string.Empty;
+                        int blankNo = blanks[i].BlankNo ?? (i + 1);
+                        StringComparison cmp = caseSensitiveBlanks.Contains(blankNo)
+                            ? StringComparison.Ordinal
+                            : StringComparison.OrdinalIgnoreCase;
+                        if (!string.Equals(expected, actual, cmp))
+                        {
+                            isCorrect = false;
+                            break;
+                        }
+                    }
+                }
+                break;
+            }
+            case QuestionType.Matching:
+            {
+                IReadOnlyDictionary<Guid, string> matches = answer.Matches ?? new Dictionary<Guid, string>();
+                isCorrect = opts.Count > 0 && opts.All(o =>
+                    matches.TryGetValue(o.Id, out string? actualRight) &&
+                    string.Equals(actualRight?.Trim(), (o.MatchContent ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase));
+                break;
+            }
+            case QuestionType.ShortEssay:
+            case QuestionType.Essay:
+            {
+                string submitted = (answer.TextAnswer ?? string.Empty).Trim();
+                if (!string.IsNullOrWhiteSpace(submitted))
+                {
+                    isCorrect = string.IsNullOrWhiteSpace(q.ReferenceAnswer) ||
+                        string.Equals(submitted, q.ReferenceAnswer.Trim(), StringComparison.OrdinalIgnoreCase);
+                }
+                break;
+            }
+        }
+
+        string? feedback = !string.IsNullOrWhiteSpace(q.Explanation)
+            ? q.Explanation
+            : q.ReferenceAnswer;
+
+        return Result.Success(new PracticeResultDto(
+            isCorrect,
+            feedback,
+            isCorrect ? q.DefaultPoints : 0m));
     }
 
     public Result ImportAiGeneratedQuestions(Guid courseId, Guid requesterUserId, Guid aiJobId, IReadOnlyList<AiQuestionItem> items)
+    {
+        Result<IReadOnlyList<Guid>> res = ImportAiGeneratedQuestionsWithIds(courseId, requesterUserId, aiJobId, items);
+        return res.IsSuccess ? Result.Success() : Result.Failure(res.Error);
+    }
+
+    public Result<IReadOnlyList<Guid>> ImportAiGeneratedQuestionsWithIds(Guid courseId, Guid requesterUserId, Guid aiJobId, IReadOnlyList<AiQuestionItem> items)
     {
         Result<CourseAccessDto> accessResult = courseContract.GetCourseAccess(
             courseId,
@@ -418,12 +661,12 @@ public class ContentContractService(
 
         if (accessResult.IsFailure || !accessResult.Value.Exists)
         {
-            return Result.Failure(new Error("COURSE_NOT_FOUND", "Course not found."));
+            return Result.Failure<IReadOnlyList<Guid>>(new Error("COURSE_NOT_FOUND", "Course not found."));
         }
 
         if (!accessResult.Value.IsOwner)
         {
-            return Result.Failure(new Error("FORBIDDEN", "Only course owner can import AI questions."));
+            return Result.Failure<IReadOnlyList<Guid>>(new Error("FORBIDDEN", "Only course owner can import AI questions."));
         }
 
         QuestionBank? bank = contentRepository.GetQuestionBankByCourseIdAsync(courseId).GetAwaiter().GetResult();
@@ -433,15 +676,18 @@ public class ContentContractService(
             contentRepository.AddQuestionBankAsync(bank).GetAwaiter().GetResult();
         }
 
+        List<Guid> createdIds = [];
         foreach (AiQuestionItem item in items)
         {
+            string normalizedType = (item.QuestionType ?? "MULTIPLE_CHOICE").Replace("_", "").Trim();
+            bool isMultiSelect = normalizedType.Equals("MULTIPLESELECT", StringComparison.OrdinalIgnoreCase);
             QuestionType qType = QuestionType.MultipleChoice;
-            if (Enum.TryParse<QuestionType>(item.QuestionType, true, out var parsedType))
+            if (!isMultiSelect && Enum.TryParse<QuestionType>(normalizedType, true, out var parsedType))
             {
                 qType = parsedType;
             }
 
-            bool allowMultiple = item.Options.Count(o => o.IsCorrect) > 1;
+            bool allowMultiple = qType == QuestionType.MultipleChoice && (isMultiSelect || item.Options.Count(o => o.IsCorrect) > 1);
 
             var q = new Question(
                 id: Guid.NewGuid(),
@@ -470,9 +716,11 @@ public class ContentContractService(
 
             IReadOnlyList<string> tags = item.Tags is not null && item.Tags.Count > 0 ? item.Tags : ["AI"];
             contentRepository.AddQuestionWithOptionsAndTagsAsync(q, options, tags).GetAwaiter().GetResult();
+            createdIds.Add(q.Id);
         }
 
-        return Result.Success();
+        contentRepository.SaveChangesAsync().GetAwaiter().GetResult();
+        return Result.Success<IReadOnlyList<Guid>>(createdIds);
     }
 
     public Result ImportAiGeneratedFlashcards(Guid chapterId, Guid requesterUserId, Guid aiJobId, IReadOnlyList<Flashcard> cards)
@@ -522,6 +770,7 @@ public class ContentContractService(
 
         blocks.Add(flashcardBlock);
         contentRepository.ReplaceBlocksAsync(chapterId, blocks).GetAwaiter().GetResult();
+        contentRepository.SaveChangesAsync().GetAwaiter().GetResult();
 
         return Result.Success();
     }

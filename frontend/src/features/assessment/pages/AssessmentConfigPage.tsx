@@ -13,7 +13,7 @@ import {
   useAssessmentConfig,
   useUpdateAssessmentConfig,
   useAssessableBlocks,
-  useUpsertComponent,
+  useUpsertComponentWeight,
   type ComponentDto,
 } from '../api/assessmentApi';
 
@@ -60,7 +60,7 @@ export function AssessmentConfigPage() {
     }
   }, [assessableBlocks]);
 
-  const upsertComponentMutation = useUpsertComponent(courseId, '');
+  const upsertComponentMutation = useUpsertComponentWeight(courseId);
 
   const totalWeight = Object.entries(componentActive).reduce((sum, [blockId, isActive]) => {
     if (isActive) {
@@ -72,11 +72,14 @@ export function AssessmentConfigPage() {
   const handleSaveAll = async () => {
     setNotice(null);
     try {
-      // 1. Update general assessment config
+      // 1. Update general assessment config (preserving existing scales)
       await updateConfig({
         passThreshold,
         scoreSelectionRule,
         ploEnabled,
+        gradeScale: config?.gradeScale ?? null,
+        achievementLevels: config?.achievementLevels ?? null,
+        bloomScale: config?.bloomScale ?? null,
       });
 
       // 2. Update components
@@ -86,7 +89,11 @@ export function AssessmentConfigPage() {
 
         if (isActive) {
           await upsertComponentMutation.mutateAsync({
-            courseWeight: weight,
+            blockId: block.blockId,
+            payload: {
+              courseWeight: weight,
+              cloWeights: block.cloWeights?.map((w) => ({ cloId: w.cloId, weight: w.weight })) ?? [],
+            },
           });
         }
       }

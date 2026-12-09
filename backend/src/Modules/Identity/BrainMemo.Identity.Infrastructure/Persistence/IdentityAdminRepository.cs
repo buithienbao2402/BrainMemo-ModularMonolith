@@ -1,7 +1,10 @@
+using BrainMemo.BuildingBlocks.Abstractions.Events;
 using BrainMemo.Identity.Application.Abstractions;
 using BrainMemo.Identity.Application.Admin.DTOs;
+using BrainMemo.Identity.Contracts.Events;
 using BrainMemo.Identity.Domain.Entities;
 using BrainMemo.Identity.Domain.Enums;
+using BrainMemo.SharedKernel.Domain;
 using BrainMemo.SharedKernel.Results;
 using BrainMemo.SharedKernel.Time;
 using Microsoft.EntityFrameworkCore;
@@ -11,29 +14,88 @@ namespace BrainMemo.Identity.Infrastructure.Persistence;
 
 public sealed class IdentityAdminRepository(
     IdentityDbContext dbContext,
-    IClock clock) : IIdentityAdminRepository
+    IClock clock,
+    IEventBus? eventBus = null) : IIdentityAdminRepository
 {
-    public async Task<AdminUserListResponse> ListUsersAsync(
+    public Task<AdminUserListResponse> ListUsersAsync(
         int page,
         int pageSize,
         string? search,
         string? status,
         CancellationToken ct = default)
+        => ListUsersAsync(page, pageSize, search, status, null, ct);
+
+    public async Task<AdminUserListResponse> ListUsersAsync(
+        int page,
+        int pageSize,
+        string? search,
+        string? status,
+        string? role,
+        CancellationToken ct = default)
     {
+        DateTimeOffset utcNow = clock.UtcNow;
         IQueryable<User> query = dbContext.Users.AsNoTracking();
 
         if (!string.IsNullOrWhiteSpace(search))
         {
             string s = search.Trim();
-            query = query.Where(u => u.Email.Contains(s));
+            if (Guid.TryParse(s, out Guid parsedUserId))
+            {
+                query = query.Where(u => u.Id == parsedUserId || u.Email.Contains(s));
+            }
+            else
+            {
+                query = query.Where(u => u.Email.Contains(s));
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(status))
         {
             string normStatus = status.Trim().ToUpperInvariant();
-            if (Enum.TryParse<AccountStatus>(normStatus, true, out AccountStatus parsedStatus))
+            if (normStatus == "LOCKED")
+            {
+                query = query.Where(u =>
+                    u.AccountStatus == AccountStatus.LockedPermanent
+                    || (u.AccountStatus == AccountStatus.LockedTemporary && (u.LockedUntil == null || u.LockedUntil > utcNow)));
+            }
+            else if (normStatus == "ACTIVE")
+            {
+                query = query.Where(u =>
+                    u.AccountStatus == AccountStatus.Active
+                    || (u.AccountStatus == AccountStatus.LockedTemporary && u.LockedUntil != null && u.LockedUntil <= utcNow));
+            }
+            else if (normStatus == "LOCKED_TEMPORARY")
+            {
+                query = query.Where(u =>
+                    u.AccountStatus == AccountStatus.LockedTemporary
+                    && (u.LockedUntil == null || u.LockedUntil > utcNow));
+            }
+            else if (normStatus == "LOCKED_PERMANENT")
+            {
+                query = query.Where(u => u.AccountStatus == AccountStatus.LockedPermanent);
+            }
+            else if (Enum.TryParse<AccountStatus>(normStatus.Replace("_", string.Empty), true, out AccountStatus parsedStatus))
             {
                 query = query.Where(u => u.AccountStatus == parsedStatus);
+            }
+        }
+
+        int totalBeforeRole = await query.CountAsync(ct).ConfigureAwait(false);
+        int totalAdmins = await query
+            .CountAsync(u => dbContext.AdminGrants.Any(g => g.UserId == u.Id && g.RevokedAt == null), ct)
+            .ConfigureAwait(false);
+        int totalRegularUsers = Math.Max(0, totalBeforeRole - totalAdmins);
+
+        if (!string.IsNullOrWhiteSpace(role))
+        {
+            string normRole = role.Trim().ToUpperInvariant();
+            if (normRole == "ADMIN")
+            {
+                query = query.Where(u => dbContext.AdminGrants.Any(g => g.UserId == u.Id && g.RevokedAt == null));
+            }
+            else if (normRole == "USER")
+            {
+                query = query.Where(u => !dbContext.AdminGrants.Any(g => g.UserId == u.Id && g.RevokedAt == null));
             }
         }
 
@@ -57,13 +119,13 @@ public sealed class IdentityAdminRepository(
             .ConfigureAwait(false))
             .ToHashSet();
 
-        DateTimeOffset utcNow = clock.UtcNow;
-
         List<AdminUserDto> dtos = users.Select(u =>
         {
             bool isExpired = u.IsTemporaryLockExpired(utcNow);
             string effectiveStatus = isExpired ? "ACTIVE" : u.AccountStatus.ToDatabaseValue();
             DateTimeOffset? effectiveUntil = isExpired ? null : u.LockedUntil;
+            string? effectiveReason = isExpired ? null : u.LockReason;
+            DateTimeOffset? effectiveLockedAt = isExpired ? null : u.LockedAt;
 
             return new AdminUserDto(
                 u.Id,
@@ -72,12 +134,16 @@ public sealed class IdentityAdminRepository(
                 effectiveUntil,
                 activeAdminIds.Contains(u.Id),
                 u.IsEmailVerified,
-                u.CreatedAt);
+                u.CreatedAt,
+                effectiveReason,
+                effectiveLockedAt);
         }).ToList();
 
         return new AdminUserListResponse(
             dtos,
-            new PageMetaDto(page, pageSize, total, totalPages));
+            new PageMetaDto(page, pageSize, total, totalPages),
+            totalAdmins,
+            totalRegularUsers);
     }
 
     public async Task<User?> FindUserByIdAsync(Guid userId, CancellationToken ct = default)
@@ -133,6 +199,19 @@ public sealed class IdentityAdminRepository(
 
         dbContext.AdminGrants.Add(grantResult.Value);
         await dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        if (eventBus is not null)
+        {
+            await eventBus.Publish(
+                new AdminRoleChanged(
+                    UuidV7.NewGuid(utcNow),
+                    utcNow,
+                    targetUserId,
+                    user.Email,
+                    Granted: true,
+                    actorAdminId),
+                ct).ConfigureAwait(false);
+        }
 
         return Result.Success();
     }
@@ -212,11 +291,31 @@ public sealed class IdentityAdminRepository(
                 return revokeResult;
             }
 
+            string? targetEmail = await dbContext.Users
+                .AsNoTracking()
+                .Where(u => u.Id == targetUserId)
+                .Select(u => u.Email)
+                .FirstOrDefaultAsync(ct)
+                .ConfigureAwait(false);
+
             await dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
 
             if (tx is not null)
             {
                 await tx.CommitAsync(ct).ConfigureAwait(false);
+            }
+
+            if (eventBus is not null)
+            {
+                await eventBus.Publish(
+                    new AdminRoleChanged(
+                        UuidV7.NewGuid(utcNow),
+                        utcNow,
+                        targetUserId,
+                        targetEmail,
+                        Granted: false,
+                        actorAdminId),
+                    ct).ConfigureAwait(false);
             }
 
             return Result.Success();

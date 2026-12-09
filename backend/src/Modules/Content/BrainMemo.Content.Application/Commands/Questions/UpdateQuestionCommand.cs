@@ -1,5 +1,6 @@
 using BrainMemo.BuildingBlocks.Abstractions.Cqrs;
 using BrainMemo.Content.Application.Abstractions;
+using BrainMemo.Content.Application.Common;
 using BrainMemo.Content.Application.DTOs;
 using BrainMemo.Content.Contracts.Dtos;
 using BrainMemo.Content.Domain.Entities;
@@ -51,10 +52,13 @@ public sealed class UpdateQuestionCommandHandler(
             return Result.Failure<QuestionResponseDto>(new Error("QUESTION_NOT_FOUND", "Câu hỏi không thuộc khóa học này."));
         }
 
-        if (!Enum.TryParse<QuestionType>(request.Request.QuestionType, true, out var qType))
+        if (!QuestionEnumMapper.TryParseQuestionType(request.Request.QuestionType, out var qType))
         {
             return Result.Failure<QuestionResponseDto>(new Error("INVALID_ARGUMENT", $"Loại câu hỏi '{request.Request.QuestionType}' không hợp lệ."));
         }
+
+        bool allowMultiple = request.Request.AllowMultiple
+            || string.Equals(request.Request.QuestionType?.Trim(), "MULTIPLE_SELECT", StringComparison.OrdinalIgnoreCase);
 
         var options = (request.Request.Options ?? Array.Empty<QuestionOptionUpsertDto>())
             .Select(o => new QuestionOption(
@@ -72,7 +76,7 @@ public sealed class UpdateQuestionCommandHandler(
         {
             var validationResult = QuestionValidator.ValidateForReady(
                 qType,
-                request.Request.AllowMultiple,
+                allowMultiple,
                 request.Request.Stem,
                 request.Request.Explanation,
                 request.Request.ReferenceAnswer,
@@ -84,6 +88,8 @@ public sealed class UpdateQuestionCommandHandler(
             }
         }
 
+        string? settingsJson = QuestionEnumMapper.SerializeSettings(request.Request.Settings);
+
         question.Update(
             qType,
             request.Request.Stem ?? string.Empty,
@@ -91,7 +97,8 @@ public sealed class UpdateQuestionCommandHandler(
             request.Request.ReferenceAnswer,
             request.Request.DifficultyCode,
             request.Request.DefaultPoints,
-            request.Request.AllowMultiple);
+            allowMultiple,
+            settingsJson);
 
         var tags = request.Request.Tags ?? Array.Empty<string>();
 
@@ -109,7 +116,7 @@ public sealed class UpdateQuestionCommandHandler(
 
         var dto = new QuestionResponseDto(
             question.Id,
-            question.QuestionType.ToString().ToUpperInvariant(),
+            question.QuestionType.ToApiString(),
             question.AllowMultiple,
             question.Stem,
             question.Explanation,
@@ -121,7 +128,8 @@ public sealed class UpdateQuestionCommandHandler(
             question.CreatedAt,
             question.UpdatedAt,
             tags,
-            optionDtos
+            optionDtos,
+            QuestionEnumMapper.DeserializeSettings(question.SettingsJson)
         );
 
         return Result.Success(dto);

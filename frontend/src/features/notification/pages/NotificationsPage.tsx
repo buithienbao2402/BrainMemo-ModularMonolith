@@ -1,16 +1,18 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Check,
-  SlidersHorizontal,
   Inbox,
 } from 'lucide-react';
 import { EmptyState, useToast } from '@/shared/ui';
 import {
+  formatNotificationContent,
   useDeleteNotificationMutation,
   useMarkAllNotificationsReadMutation,
   useMarkNotificationReadMutation,
   useNotificationsQuery,
+  useUnreadCountQuery,
+  type NotificationDto,
 } from '../api/notificationApi';
 import {
   SCREENSHOT_NOTIFICATIONS,
@@ -19,23 +21,91 @@ import {
 } from '../components/notificationsMockData';
 import { RichNotificationCard } from '../components/RichNotificationCard';
 
+function mapDtoToRichNotification(dto: NotificationDto): RichNotificationItem {
+  const typeCategoryMap: Record<
+    string,
+    {
+      category: string;
+      categoryType: RichNotificationItem['categoryType'];
+      iconType: RichNotificationItem['iconType'];
+    }
+  > = {
+    ENROLLMENT_INVITE_JOIN: { category: 'Lời mời nhóm', categoryType: 'LEARNING', iconType: 'group' },
+    ENROLLMENT: { category: 'Khóa học', categoryType: 'LEARNING', iconType: 'course' },
+    COMMENT: { category: 'Tương tác', categoryType: 'INTERACTION', iconType: 'comment' },
+    GRADE_FEEDBACK: { category: 'Đánh giá', categoryType: 'LEARNING', iconType: 'grade' },
+    NEW_CHAPTER: { category: 'Chương mới', categoryType: 'LEARNING', iconType: 'chapter' },
+    REPORT_RESULT: { category: 'Bảo mật & Kiểm duyệt', categoryType: 'SECURITY', iconType: 'security' },
+    SANCTION: { category: 'Quy chuẩn cộng đồng', categoryType: 'SECURITY', iconType: 'warning' },
+    SYSTEM_ANNOUNCEMENT: { category: 'Hệ thống', categoryType: 'SYSTEM', iconType: 'server' },
+  };
+
+  const subtype = dto.payload?.subtype;
+  const isAccountVerification =
+    subtype === 'ACCOUNT_VERIFICATION_REQUIRED' || subtype === 'ACCOUNT_VERIFIED';
+
+  const info = isAccountVerification
+    ? { category: 'Hệ thống', categoryType: 'SYSTEM' as const, iconType: 'server' as const }
+    : typeCategoryMap[dto.type] || {
+        category: 'Thông báo',
+        categoryType: 'SYSTEM',
+        iconType: 'server',
+      };
+
+  const createdTime = new Date(dto.createdAt).getTime();
+  const diffHours = (Date.now() - createdTime) / (1000 * 60 * 60);
+  const timeSection: RichNotificationItem['timeSection'] =
+    diffHours < 24 ? 'TODAY' : diffHours < 24 * 7 ? 'THIS_WEEK' : 'OLDER';
+
+  const { title, body } = formatNotificationContent(dto);
+
+  return {
+    id: dto.id,
+    category: info.category,
+    categoryType: info.categoryType,
+    timeAgo: new Date(dto.createdAt).toLocaleDateString('vi-VN'),
+    isUnread: !dto.readAt,
+    iconType: info.iconType,
+    title,
+    body,
+    timeSection,
+  };
+}
+
 export function NotificationsPage() {
   const navigate = useNavigate();
   const { pushToast } = useToast();
+  const isMock = import.meta.env.VITE_USE_MOCK === 'true';
 
   const [notifications, setNotifications] = useState<RichNotificationItem[]>(
-    SCREENSHOT_NOTIFICATIONS
+    isMock ? SCREENSHOT_NOTIFICATIONS : []
   );
   const [selectedCategory, setSelectedCategory] =
     useState<NotificationCategory>('ALL');
   const [page, setPage] = useState(1);
 
   // Keep hook queries & mutations active
-  useNotificationsQuery({
+  const { data: apiNotifications } = useNotificationsQuery({
     unreadOnly: selectedCategory === 'UNREAD',
     page,
     pageSize: 10,
   });
+  const { data: allNotificationsMeta } = useNotificationsQuery({
+    unreadOnly: false,
+    page: 1,
+    pageSize: 1,
+  });
+  const { data: unreadCountData } = useUnreadCountQuery(!isMock);
+
+  useEffect(() => {
+    if (!isMock) {
+      if (apiNotifications?.items) {
+        setNotifications(apiNotifications.items.map(mapDtoToRichNotification));
+      } else {
+        setNotifications([]);
+      }
+    }
+  }, [apiNotifications, isMock]);
 
   const { mutate: markReadMutation } = useMarkNotificationReadMutation();
   const { mutate: markAllReadMutation } = useMarkAllNotificationsReadMutation();
@@ -120,13 +190,30 @@ export function NotificationsPage() {
   };
 
   // Unread count
-  const unreadCount = useMemo(
-    () => notifications.filter((item) => item.isUnread).length,
-    [notifications]
-  );
+  const unreadCount = useMemo(() => {
+    if (!isMock && typeof unreadCountData?.count === 'number') {
+      return unreadCountData.count;
+    }
+    return notifications.filter((item) => item.isUnread).length;
+  }, [isMock, unreadCountData?.count, notifications]);
 
-  // Total display count (matches 12 in the screenshot pill when default)
-  const totalCount = notifications.length === 9 ? 12 : notifications.length;
+  // Total display count (preserve total across tab switches)
+  const totalCount = useMemo(() => {
+    if (!isMock) {
+      return (
+        allNotificationsMeta?.meta?.totalItems ??
+        (selectedCategory !== 'UNREAD' ? apiNotifications?.meta?.totalItems : undefined) ??
+        notifications.length
+      );
+    }
+    return notifications.length === 9 ? 12 : notifications.length;
+  }, [
+    isMock,
+    allNotificationsMeta?.meta?.totalItems,
+    selectedCategory,
+    apiNotifications?.meta?.totalItems,
+    notifications.length,
+  ]);
 
   // Filtered notifications
   const filteredNotifications = useMemo(() => {
@@ -178,6 +265,7 @@ export function NotificationsPage() {
           {/* Tất cả */}
           <button
             type="button"
+            aria-label="Tất cả"
             onClick={() => {
               setSelectedCategory('ALL');
               setPage(1);
@@ -194,6 +282,7 @@ export function NotificationsPage() {
           {/* Chưa đọc */}
           <button
             type="button"
+            aria-label="Chưa đọc"
             onClick={() => {
               setSelectedCategory('UNREAD');
               setPage(1);
@@ -266,20 +355,6 @@ export function NotificationsPage() {
           >
             <Check className="w-4 h-4 text-zinc-400" />
             <span>Đánh dấu tất cả đã đọc</span>
-          </button>
-
-          <button
-            type="button"
-            aria-label="Bộ lọc nâng cao"
-            onClick={() =>
-              pushToast({
-                title: 'Bộ lọc nâng cao đang được cập nhật',
-                tone: 'default',
-              })
-            }
-            className="p-2 rounded-lg border border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800/60 transition-colors"
-          >
-            <SlidersHorizontal className="w-4 h-4" />
           </button>
         </div>
       </div>

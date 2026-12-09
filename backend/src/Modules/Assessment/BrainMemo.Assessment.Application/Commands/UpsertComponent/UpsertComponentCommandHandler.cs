@@ -26,6 +26,15 @@ public sealed class UpsertComponentCommandHandler(
 
         if (block == null)
         {
+            var singleRes = contentContract.GetAssessableBlockById(request.CourseId, request.BlockId);
+            if (singleRes.IsSuccess)
+            {
+                block = singleRes.Value;
+            }
+        }
+
+        if (block == null)
+        {
             return Result.Failure<ComponentDto>(Error.NotFound("Khối học này không tồn tại hoặc không phải là thành phần đánh giá."));
         }
 
@@ -35,16 +44,7 @@ public sealed class UpsertComponentCommandHandler(
         var comp = await repository.GetComponentByCourseAndBlockIdAsync(request.CourseId, request.BlockId, cancellationToken).ConfigureAwait(false);
         if (comp == null)
         {
-            comp = new AssessmentComponent(
-                Guid.NewGuid(),
-                request.CourseId,
-                sourceKind,
-                request.BlockId,
-                block.Title,
-                maxScore,
-                request.CourseWeight);
-
-            await repository.GetOrCreateDefaultComponentAsync(
+            comp = await repository.GetOrCreateDefaultComponentAsync(
                 request.CourseId,
                 sourceKind,
                 request.BlockId,

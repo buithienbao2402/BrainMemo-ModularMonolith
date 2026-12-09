@@ -3546,6 +3546,7 @@ export const handlers = [
     const tag = (url.searchParams.get('tag') || '').trim().toLowerCase();
     const accessMode = url.searchParams.get('accessMode');
     const status = url.searchParams.get('status');
+    const ownerId = url.searchParams.get('ownerId');
     const sort = url.searchParams.get('sort') || 'RECENTLY_UPDATED';
     const page = parseInt(url.searchParams.get('page') || '1', 10);
     const pageSize = parseInt(url.searchParams.get('pageSize') || '12', 10);
@@ -3576,6 +3577,10 @@ export const handlers = [
 
     if (status) {
       items = items.filter((c) => c.status === status);
+    }
+
+    if (ownerId) {
+      items = items.filter((c) => c.owner?.id === ownerId);
     }
 
     if (sort === 'MOST_LEARNERS') {
@@ -3608,6 +3613,7 @@ export const handlers = [
     const tag = (url.searchParams.get('tag') || '').trim().toLowerCase();
     const accessMode = url.searchParams.get('accessMode');
     const status = url.searchParams.get('status');
+    const ownerId = url.searchParams.get('ownerId');
     const sort = url.searchParams.get('sort') || 'RECENTLY_UPDATED';
     const page = parseInt(url.searchParams.get('page') || '1', 10);
     const pageSize = parseInt(url.searchParams.get('pageSize') || '12', 10);
@@ -3638,6 +3644,10 @@ export const handlers = [
 
     if (status) {
       items = items.filter((c) => c.status === status);
+    }
+
+    if (ownerId) {
+      items = items.filter((c) => c.owner?.id === ownerId);
     }
 
     if (sort === 'MOST_LEARNERS') {
@@ -3691,6 +3701,105 @@ export const handlers = [
       course,
     }));
     return HttpResponse.json(top10);
+  }),
+
+  http.get('*/discovery/latest-reviews', ({ request }) => {
+    const url = new URL(request.url);
+    const limit = parseInt(url.searchParams.get('limit') || '6', 10);
+    mockCourses = getStoredCourses();
+    const eligible = mockCourses.filter((c) => !c.isDeleted && !c.isHidden && c.accessMode !== 'ONLY_ME');
+    const items = eligible.slice(0, limit).map((c, idx) => ({
+      reviewId: `rev-latest-${idx + 1}`,
+      courseId: c.id,
+      courseName: c.name,
+      courseCoverUrl: c.coverUrl ?? null,
+      reviewerUserId: `user-rev-${idx + 1}`,
+      reviewerDisplayName: `Học viên ${idx + 1}`,
+      reviewerAvatarUrl: null,
+      rating: 5,
+      commentText: `Khóa học ${c.name} rất dễ hiểu và thực tế.`,
+      createdAt: new Date(Date.now() - idx * 3600_000).toISOString(),
+    }));
+    return HttpResponse.json(items);
+  }),
+  http.get('*/api/v1/discovery/latest-reviews', ({ request }) => {
+    const url = new URL(request.url);
+    const limit = parseInt(url.searchParams.get('limit') || '6', 10);
+    mockCourses = getStoredCourses();
+    const eligible = mockCourses.filter((c) => !c.isDeleted && !c.isHidden && c.accessMode !== 'ONLY_ME');
+    const items = eligible.slice(0, limit).map((c, idx) => ({
+      reviewId: `rev-latest-${idx + 1}`,
+      courseId: c.id,
+      courseName: c.name,
+      courseCoverUrl: c.coverUrl ?? null,
+      reviewerUserId: `user-rev-${idx + 1}`,
+      reviewerDisplayName: `Học viên ${idx + 1}`,
+      reviewerAvatarUrl: null,
+      rating: 5,
+      commentText: `Khóa học ${c.name} rất dễ hiểu và thực tế.`,
+      createdAt: new Date(Date.now() - idx * 3600_000).toISOString(),
+    }));
+    return HttpResponse.json(items);
+  }),
+
+  http.get('*/discovery/recent-nominations', ({ request }) => {
+    const url = new URL(request.url);
+    const limit = parseInt(url.searchParams.get('limit') || '6', 10);
+    mockCourses = getStoredCourses();
+    const eligible = mockCourses.filter((c) => !c.isDeleted && !c.isHidden && c.accessMode !== 'ONLY_ME');
+    const items = eligible.slice(0, limit).map((c, idx) => ({
+      courseId: c.id,
+      courseName: c.name,
+      courseCoverUrl: c.coverUrl ?? null,
+      ownerUserId: c.owner?.id ?? 'owner-1',
+      ownerDisplayName: c.owner?.displayName ?? 'Tác giả',
+      nominationCount: (c as any).nominationCount ?? 10 + idx,
+      learnerCount: c.learnerCount ?? 50,
+      ratingAvg: c.ratingAvg ?? 4.8,
+      hasNominatedByViewer: Boolean(getStoredNominations()[c.id]?.hasNominated),
+      latestNominatedAt: new Date(Date.now() - idx * 1800_000).toISOString(),
+    }));
+    return HttpResponse.json(items);
+  }),
+  http.get('*/api/v1/discovery/recent-nominations', ({ request }) => {
+    const url = new URL(request.url);
+    const limit = parseInt(url.searchParams.get('limit') || '6', 10);
+    mockCourses = getStoredCourses();
+    const eligible = mockCourses.filter((c) => !c.isDeleted && !c.isHidden && c.accessMode !== 'ONLY_ME');
+    const items = eligible.slice(0, limit).map((c, idx) => ({
+      courseId: c.id,
+      courseName: c.name,
+      courseCoverUrl: c.coverUrl ?? null,
+      ownerUserId: c.owner?.id ?? 'owner-1',
+      ownerDisplayName: c.owner?.displayName ?? 'Tác giả',
+      nominationCount: (c as any).nominationCount ?? 10 + idx,
+      learnerCount: c.learnerCount ?? 50,
+      ratingAvg: c.ratingAvg ?? 4.8,
+      hasNominatedByViewer: Boolean(getStoredNominations()[c.id]?.hasNominated),
+      latestNominatedAt: new Date(Date.now() - idx * 1800_000).toISOString(),
+    }));
+    return HttpResponse.json(items);
+  }),
+
+  http.get('*/discovery/courses/:courseId/related', ({ params, request }) => {
+    const url = new URL(request.url);
+    const limit = parseInt(url.searchParams.get('limit') || '4', 10);
+    const courseId = String(params.courseId);
+    mockCourses = getStoredCourses();
+    const eligible = mockCourses.filter(
+      (c) => c.id !== courseId && !c.isDeleted && !c.isHidden && c.accessMode !== 'ONLY_ME'
+    );
+    return HttpResponse.json(eligible.slice(0, limit));
+  }),
+  http.get('*/api/v1/discovery/courses/:courseId/related', ({ params, request }) => {
+    const url = new URL(request.url);
+    const limit = parseInt(url.searchParams.get('limit') || '4', 10);
+    const courseId = String(params.courseId);
+    mockCourses = getStoredCourses();
+    const eligible = mockCourses.filter(
+      (c) => c.id !== courseId && !c.isDeleted && !c.isHidden && c.accessMode !== 'ONLY_ME'
+    );
+    return HttpResponse.json(eligible.slice(0, limit));
   }),
 
   http.get('*/courses/:courseId/ranking', ({ params }) => {
@@ -4149,6 +4258,19 @@ export const handlers = [
         cloWeights: null,
       },
     ]);
+  }),
+
+  // Get component
+  http.get('*/api/v1/courses/:courseId/assessment/components/:blockId', ({ params }) => {
+    return HttpResponse.json({
+      blockId: String(params.blockId),
+      sourceKind: 'QUIZ',
+      title: 'Hợp phần điểm',
+      maxScore: 10,
+      courseWeight: 0,
+      isComponent: false,
+      cloWeights: [],
+    });
   }),
 
   // Upsert component
@@ -4979,6 +5101,45 @@ export const handlers = [
     });
   }),
 
+  http.get('*/api/v1/admin/courses/review-queue', () => {
+    return HttpResponse.json({
+      items: [
+        {
+          courseId: '098b063c-23ca-480a-b1b1-4862a86b64ea',
+          name: '123',
+          description: 'Khóa học chờ duyệt',
+          accessMode: 'PUBLIC',
+          publishStatus: 'PENDING_APPROVAL',
+          owner: {
+            id: '01a1cb77-0375-7fb7-8b76-ecaf4cc36db6',
+            displayName: 'TS. Trần Quốc Tuấn',
+            avatarUrl: null,
+          },
+          submittedForReviewAt: new Date().toISOString(),
+          rejectionReason: null,
+        },
+      ],
+      meta: {
+        page: 1,
+        pageSize: 20,
+        total: 1,
+        totalPages: 1,
+      },
+    });
+  }),
+
+  http.post('*/api/v1/admin/courses/:courseId/approve', () => {
+    return new HttpResponse(null, { status: 204 });
+  }),
+
+  http.post('*/api/v1/admin/courses/:courseId/reject', () => {
+    return new HttpResponse(null, { status: 204 });
+  }),
+
+  http.post('*/api/v1/admin/courses/:courseId/unpublish', () => {
+    return new HttpResponse(null, { status: 204 });
+  }),
+
   http.get('*/api/v1/admin/users', () => {
     return HttpResponse.json({
       items: [
@@ -5092,17 +5253,42 @@ export const handlers = [
   }),
 
   http.get('*/api/v1/ai/jobs/:id', ({ params }) => {
+    const idStr = String(params.id);
+    const isFlashcard = idStr.includes('fc');
+    const mockQuestions = [
+      {
+        questionId: 'q-mock-1',
+        itemNo: 1,
+        questionType: 'MULTIPLE_CHOICE',
+        stem: 'Trong mô hình LEGB của Python, thứ tự ưu tiên tìm kiếm biến được thực hiện theo trình tự nào sau đây?',
+        explanation:
+          'Python tìm kiếm định danh theo quy tắc LEGB: trước hết tìm trong phạm vi cục bộ (Local), sau đó tới các hàm bao ngoài (Enclosing), tiếp đến là phạm vi toàn cục (Global) và cuối cùng là các hàm có sẵn (Built-in).',
+        defaultPoints: 1.0,
+        tags: ['Python', 'LEGB'],
+        options: [
+          { position: 1, content: 'Local -> Enclosing -> Global -> Built-in', isCorrect: true },
+          { position: 2, content: 'Built-in -> Global -> Enclosing -> Local', isCorrect: false },
+          { position: 3, content: 'Global -> Local -> Enclosing -> Built-in', isCorrect: false },
+          { position: 4, content: 'Enclosing -> Local -> Global -> Built-in', isCorrect: false },
+        ],
+      },
+    ];
+    const mockCards = [
+      { front: 'Local Scope (L)', back: 'Phạm vi bên trong hàm hiện tại, chỉ tồn tại trong lúc hàm thực thi.' },
+      { front: 'Enclosing Scope (E)', back: 'Phạm vi của các hàm bao ngoài trong cấu trúc hàm lồng nhau.' },
+    ];
     return HttpResponse.json({
-      id: params.id,
-      jobId: params.id,
-      jobType: 'QUIZ',
+      id: idStr,
+      jobId: idStr,
+      jobType: isFlashcard ? 'FLASHCARD' : 'QUIZ',
       status: 'COMPLETED',
-      resultCount: 5,
-      totalCostUsd: 0.002,
-      generatedItemsCount: 5,
-      failureReason: null,
-      createdAtUtc: new Date().toISOString(),
-      completedAtUtc: new Date().toISOString(),
+      resultCount: isFlashcard ? mockCards.length : mockQuestions.length,
+      resultJson: JSON.stringify(isFlashcard ? mockCards : mockQuestions),
+      modelName: 'Gemini 2.0 Flash',
+      durationMs: 1200,
+      errorMessage: null,
+      createdAt: new Date().toISOString(),
+      completedAt: new Date().toISOString(),
     });
   }),
 

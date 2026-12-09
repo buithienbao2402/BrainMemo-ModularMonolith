@@ -16,6 +16,7 @@ import {
   ErrorState,
   Pagination,
   Skeleton,
+  useToast,
 } from '@/shared/ui';
 import {
   usePublicProfileQuery,
@@ -23,12 +24,14 @@ import {
   type ProfileCourseRelation,
 } from '../api/profileApi';
 import defaultCourseCover from '@/assets/courses';
-import { getOrCreateUserConversation } from '@/features/messaging';
+import { getOrCreateUserConversation, useOpenDirectConversationMutation } from '@/features/messaging';
 
 export function PublicProfilePage() {
   const { userId } = useParams<{ userId: string }>();
   const { user: currentUser } = useAuth();
+  const { pushToast } = useToast();
   const navigate = useNavigate();
+  const openDirectConversation = useOpenDirectConversationMutation();
 
   const [relation, setRelation] = useState<ProfileCourseRelation>('ENROLLED');
   const [page, setPage] = useState(1);
@@ -55,6 +58,42 @@ export function PublicProfilePage() {
     page,
     pageSize,
   });
+
+  const handleOpenMessage = async () => {
+    const isMock = import.meta.env.VITE_USE_MOCK === 'true';
+    if (isMock) {
+      const convId = getOrCreateUserConversation({
+        userId: profile?.userId || userId || 'unknown-user',
+        displayName: profile?.displayName || 'Người dùng BrainMemo',
+        avatarUrl: profile?.avatarUrl || undefined,
+        roleBadge: 'Thành viên',
+        courseName: profile?.bio ? profile.bio.slice(0, 40) : 'Trao đổi cá nhân',
+      });
+      navigate(`/me/messages?c=${convId}`);
+      return;
+    }
+
+    if (!currentUser) {
+      navigate(`/login?next=${encodeURIComponent(`/users/${userId}`)}`);
+      return;
+    }
+
+    const targetUserId = profile?.userId || userId;
+    if (!targetUserId) return;
+
+    try {
+      const conv = await openDirectConversation.mutateAsync(targetUserId);
+      if (conv?.id) {
+        navigate(`/me/messages?c=${conv.id}`);
+      }
+    } catch (err: any) {
+      pushToast({
+        title: 'Không thể mở hội thoại',
+        description: err?.detail || err?.message || 'Vui lòng thử lại sau.',
+        tone: 'error',
+      });
+    }
+  };
 
   const getInitials = (name?: string) => {
     if (!name) return 'U';
@@ -185,20 +224,12 @@ export function PublicProfilePage() {
               type="button"
               variant="primary"
               size="sm"
+              disabled={openDirectConversation.isPending}
               className="shrink-0 bg-brand-orange hover:bg-brand-orange/90 text-white font-medium"
-              onClick={() => {
-                const convId = getOrCreateUserConversation({
-                  userId: profile.userId || userId || 'unknown-user',
-                  displayName: profile.displayName || 'Người dùng BrainMemo',
-                  avatarUrl: profile.avatarUrl || undefined,
-                  roleBadge: 'Thành viên',
-                  courseName: profile.bio ? profile.bio.slice(0, 40) : 'Trao đổi cá nhân',
-                });
-                navigate(`/me/messages?c=${convId}`);
-              }}
+              onClick={handleOpenMessage}
             >
               <MessageSquare className="h-4 w-4 mr-1.5" />
-              Nhắn tin
+              {openDirectConversation.isPending ? 'Đang mở...' : 'Nhắn tin'}
             </Button>
           )}
         </div>

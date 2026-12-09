@@ -1,5 +1,5 @@
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearAccessToken, setAccessToken } from '@/shared/api';
 import '@/shared/i18n';
 import { AppProviders } from '@/app/providers';
@@ -17,7 +17,7 @@ afterEach(() => {
 
 describe('S11 AI Features & Quota Management (SCR-AI-01, 02 + SCR-ADM-03)', () => {
   describe('SCR-AI-01 & SCR-AI-02: AiGenerateModal', () => {
-    it('renders modal with Quiz tab by default and shows quota info', async () => {
+    it('renders 2-column AI studio with chapter selector, tabs, and quota pill', async () => {
       setMockPersonaCookie('user');
       setAccessToken('mock-access-token-user');
 
@@ -29,29 +29,34 @@ describe('S11 AI Features & Quota Management (SCR-AI-01, 02 + SCR-ADM-03)', () =
             onClose={() => {}}
             courseId="course-test-123"
             defaultTab="QUIZ"
+            chapters={[
+              { id: 'ch-1', title: 'Chương 1: Tổng quan', status: 'PUBLISHED', accessMode: 'PUBLIC', blockCount: 8 },
+              { id: 'ch-2', title: 'Chương 2: Scope LEGB', status: 'DRAFT', accessMode: 'PROTECTED', blockCount: 12 },
+            ]}
+            currentChapterId="ch-1"
           />
         </AppProviders>
       );
 
-      // Verify header and screen code
-      expect(screen.getByText(/Tạo nội dung với AI/i)).toBeInTheDocument();
-      expect(screen.getAllByText(/SCR-AI-01/i).length).toBeGreaterThan(0);
+      expect(screen.getByText('Tạo nội dung bằng AI')).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /Câu hỏi trắc nghiệm/i })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /Flashcard/i })).toBeInTheDocument();
+      expect(screen.getByText('Chọn chương làm đầu vào')).toBeInTheDocument();
+      expect(screen.getByPlaceholderText('Tìm chương...')).toBeInTheDocument();
 
-      // Verify quota is loaded from mock
       await waitFor(() => {
-        expect(screen.getByText(/18 \/ 20/i)).toBeInTheDocument();
+        expect(screen.getByText(/Còn 18\/20 lượt hôm nay/i)).toBeInTheDocument();
       });
 
-      // Verify quiz controls
-      expect(screen.getByText(/Sinh câu hỏi Quiz/i)).toBeInTheDocument();
-      expect(screen.getByText(/Dán văn bản trực tiếp/i)).toBeInTheDocument();
-      expect(screen.getByText(/Độ khó câu hỏi/i)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Bắt đầu tạo \(Quiz\)/i })).toBeInTheDocument();
+      expect(screen.getByText('1/2 đã chọn')).toBeInTheDocument();
+      fireEvent.click(screen.getByText('Chương 2: Scope LEGB'));
+      expect(screen.getByText('2/2 đã chọn')).toBeInTheDocument();
     });
 
-    it('switches to Flashcard tab and shows flashcard options', async () => {
+    it('submits quiz prompt and displays BrainMemo AI response card with options & explanation', async () => {
       setMockPersonaCookie('user');
       setAccessToken('mock-access-token-user');
+      const insertQuestionsSpy = vi.fn();
 
       const queryClient = createAppQueryClient({ disableRetry: true });
       render(
@@ -60,47 +65,70 @@ describe('S11 AI Features & Quota Management (SCR-AI-01, 02 + SCR-ADM-03)', () =
             isOpen={true}
             onClose={() => {}}
             courseId="course-test-123"
-            currentChapterId="ch-mock-1"
+            defaultTab="QUIZ"
+            chapters={[
+              { id: 'ch-1', title: 'Chương 1: LEGB', status: 'PUBLISHED', accessMode: 'PUBLIC' },
+            ]}
+            currentChapterId="ch-1"
+            onInsertQuestions={insertQuestionsSpy}
+          />
+        </AppProviders>
+      );
+
+      const textarea = screen.getByPlaceholderText(/Mô tả yêu cầu tạo câu hỏi/i);
+      fireEvent.change(textarea, { target: { value: 'Tạo câu hỏi về LEGB trong Python' } });
+      fireEvent.click(screen.getByRole('button', { name: /Gửi yêu cầu/i }));
+
+      await waitFor(() => {
+        expect(screen.getByText('BrainMemo AI')).toBeInTheDocument();
+        expect(screen.getByText(/Trong mô hình LEGB của Python/i)).toBeInTheDocument();
+        expect(screen.getByText(/Đã lưu nháp vào Ngân hàng câu hỏi/i)).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: /Chèn tất cả vào chương/i }));
+      expect(insertQuestionsSpy).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({ questionId: 'q-mock-1' }),
+        ])
+      );
+    });
+
+    it('switches to Flashcard tab, submits prompt, and inserts flashcards into chapter', async () => {
+      setMockPersonaCookie('user');
+      setAccessToken('mock-access-token-user');
+      const insertedSpy = vi.fn();
+
+      const queryClient = createAppQueryClient({ disableRetry: true });
+      render(
+        <AppProviders queryClient={queryClient}>
+          <AiGenerateModal
+            isOpen={true}
+            onClose={() => {}}
+            courseId="course-test-123"
             defaultTab="FLASHCARD"
+            chapters={[
+              { id: 'ch-1', title: 'Chương 1: LEGB', status: 'PUBLISHED', accessMode: 'PUBLIC' },
+            ]}
+            currentChapterId="ch-1"
+            onInsertFlashcards={insertedSpy}
           />
         </AppProviders>
       );
 
-      expect(screen.getByText(/Sinh Flashcard \(SCR-AI-02\)/i)).toBeInTheDocument();
-      expect(screen.getByText(/Số lượng thẻ \(1 - 30\):/i)).toBeInTheDocument();
-    });
+      const textarea = screen.getByPlaceholderText(/Mô tả yêu cầu tạo bộ Flashcard/i);
+      fireEvent.change(textarea, { target: { value: 'Trích xuất thẻ ghi nhớ LEGB' } });
+      fireEvent.click(screen.getByRole('button', { name: /Gửi yêu cầu/i }));
 
-    it('handles form submission and transitions to progress/completion', async () => {
-      setMockPersonaCookie('user');
-      setAccessToken('mock-access-token-user');
-
-      const queryClient = createAppQueryClient({ disableRetry: true });
-      render(
-        <AppProviders queryClient={queryClient}>
-          <AiGenerateModal
-            isOpen={true}
-            onClose={() => {}}
-            courseId="course-test-123"
-            defaultTab="QUIZ"
-          />
-        </AppProviders>
-      );
-
-      // Enter text prompt
-      const textarea = screen.getByPlaceholderText(/Dán nội dung bài học, tài liệu/i);
-      fireEvent.change(textarea, { target: { value: 'Machine Learning is a subset of artificial intelligence.' } });
-
-      // Click generate button
-      const submitBtn = screen.getByRole('button', { name: /Bắt đầu tạo \(Quiz\)/i });
-      fireEvent.click(submitBtn);
-
-      // Wait for completion view
       await waitFor(() => {
-        expect(screen.getByText(/Tạo nội dung AI hoàn tất!/i)).toBeInTheDocument();
+        expect(screen.getByText('Local Scope (L)')).toBeInTheDocument();
       });
 
-      expect(screen.getByText(/câu hỏi vào Ngân hàng câu hỏi/i)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Xác nhận & Xem nội dung/i })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /Chèn vào chương/i }));
+      expect(insertedSpy).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({ front: 'Local Scope (L)' }),
+        ])
+      );
     });
   });
 

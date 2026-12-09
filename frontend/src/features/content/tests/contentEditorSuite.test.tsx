@@ -212,9 +212,9 @@ describe('Content Editor Suite (T-S3-FE-01)', () => {
       expect(screen.getByText('Markdown')).toBeInTheDocument();
       expect(screen.getByText('Bộ thẻ nhớ (Flashcard)')).toBeInTheDocument();
 
-      // Check actions: Lưu nháp, Đăng tải, MoreVertical
-      expect(screen.getByRole('button', { name: /Lưu nháp/i })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Đăng tải/i })).toBeInTheDocument();
+      // Published chapter hides Lưu nháp and shows Lưu lại
+      expect(screen.queryByRole('button', { name: /Lưu nháp/i })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Lưu lại/i })).toBeInTheDocument();
 
       // 3-dots menu contains ONLY: Chế độ truy cập, Lịch sử phiên bản, Xóa chương
       const moreBtn = screen.getByRole('button', { name: 'Tùy chọn khác cho chương' });
@@ -229,16 +229,16 @@ describe('Content Editor Suite (T-S3-FE-01)', () => {
 
     it('marks form as dirty when editing title or blocks, and saves draft with optimistic lock', async () => {
       const user = userEvent.setup();
-      renderAppAt('/courses/my-course-1/manage/content/chapter-1111-1111');
+      renderAppAt('/courses/my-course-1/manage/content/chapter-2222-2222');
 
       await waitFor(() => {
         expect(
-          screen.getByDisplayValue('Chương 1: Giới thiệu kiến trúc Modular Monolith')
+          screen.getByDisplayValue('Chương 2: Thiết kế CSDL & Domain Entity')
         ).toBeInTheDocument();
       });
 
       const titleInput = screen.getByDisplayValue(
-        'Chương 1: Giới thiệu kiến trúc Modular Monolith'
+        'Chương 2: Thiết kế CSDL & Domain Entity'
       );
       await user.type(titleInput, ' - Cập nhật mới');
 
@@ -279,7 +279,7 @@ describe('Content Editor Suite (T-S3-FE-01)', () => {
 
       await waitFor(() => {
         expect(
-          screen.getByText('Cấu hình bài tập thực hành (Assignment)')
+          screen.getByText('Hạn chót nộp bài')
         ).toBeInTheDocument();
       });
 
@@ -373,7 +373,8 @@ describe('Content Editor Suite (T-S3-FE-01)', () => {
       );
       await user.type(titleInput, ' test conflict');
 
-      const saveBtn = screen.getByRole('button', { name: /Lưu nháp/i });
+      expect(screen.queryByRole('button', { name: /Lưu nháp/i })).not.toBeInTheDocument();
+      const saveBtn = screen.getByRole('button', { name: /Lưu lại/i });
       await user.click(saveBtn);
 
       await waitFor(() => {

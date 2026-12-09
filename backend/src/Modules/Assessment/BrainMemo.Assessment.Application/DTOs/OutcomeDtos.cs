@@ -34,21 +34,36 @@ public sealed record PloAchievementDto(
 
 public sealed record ScoreBucketDto(
     string Range,
-    int Count);
+    int Count,
+    string? RangeLabel = null,
+    decimal MinScore = 0,
+    decimal MaxScore = 0,
+    decimal Percentage = 0);
 
 public sealed record HardestQuestionDto(
     Guid QuestionId,
     string Stem,
-    decimal FailureRate);
+    decimal FailureRate,
+    string QuestionType = "ESSAY",
+    int TotalAttempts = 0,
+    int CorrectAttempts = 0,
+    decimal AverageScore = 0,
+    decimal MaxPoints = 10,
+    decimal ErrorRate = 0);
 
 public sealed record CloPassRateDto(
     Guid CloId,
     string Code,
-    decimal PassRate);
+    decimal PassRate,
+    string? BloomLevelCode = null,
+    int TotalStudents = 0,
+    int PassedStudents = 0);
 
 public sealed record LevelDistributionDto(
     string Level,
-    int Count);
+    int Count,
+    string? Classification = null,
+    decimal Percentage = 0);
 
 public sealed record AssessmentStatsDto(
     IReadOnlyList<ScoreBucketDto> ScoreDistribution,

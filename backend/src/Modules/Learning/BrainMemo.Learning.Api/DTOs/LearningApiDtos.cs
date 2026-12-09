@@ -4,4 +4,5 @@ public sealed record SetBookmarkRequest(Guid ChapterId);
 
 public sealed record PracticeAnswerRequest(
     IReadOnlyList<Guid>? SelectedOptionIds = null,
-    string? TextAnswer = null);
+    string? TextAnswer = null,
+    IReadOnlyDictionary<Guid, string>? Matches = null);

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   apiClient,
+  getAccessToken,
   queryKeys,
   unwrapApi,
   uploadFileToStorage,
@@ -42,7 +43,10 @@ export function normalizeBlockType(raw: string | undefined | null): BlockType {
 }
 export type ChapterVersionDto = components['schemas']['ChapterVersionDto'];
 export type ResourceDto = components['schemas']['ResourceDto'];
-export type QuizConfig = components['schemas']['QuizConfig'];
+export type QuizConfig = components['schemas']['QuizConfig'] & {
+  allowReview?: boolean;
+  clearPassword?: boolean;
+};
 
 export type CreateChapterRequest = {
   title: string;
@@ -498,9 +502,10 @@ export type QuestionType =
   | 'TRUE_FALSE'
   | 'FILL_BLANK'
   | 'MATCHING'
+  | 'SHORT_ESSAY'
   | 'ESSAY';
 
-export type QuestionStatus = 'DRAFT' | 'READY';
+export type QuestionStatus = 'DRAFT' | 'READY' | 'ARCHIVED';
 
 export interface QuestionOptionItem {
   id?: string;
@@ -511,10 +516,19 @@ export interface QuestionOptionItem {
   isCorrect?: boolean | null;
 }
 
+export interface QuestionSettingsDto {
+  caseSensitiveBlanks?: number[] | null;
+  distractors?: string[] | null;
+  partialCredit?: boolean | null;
+  shuffleRight?: boolean | null;
+  maxLength?: number | null;
+}
+
 export interface QuestionItemDto {
   id: string;
   courseId: string;
   questionType: QuestionType;
+  allowMultiple?: boolean;
   stem: string;
   explanation?: string | null;
   referenceAnswer?: string | null;
@@ -524,6 +538,7 @@ export interface QuestionItemDto {
   origin: string;
   tags?: string[] | null;
   options: QuestionOptionItem[];
+  settings?: QuestionSettingsDto | null;
   usageCount?: number;
   createdAt?: string;
   updatedAt?: string;
@@ -548,6 +563,7 @@ export interface QuestionFilterParams {
 
 export interface UpsertQuestionRequest {
   questionType: QuestionType;
+  allowMultiple?: boolean;
   stem: string;
   explanation?: string | null;
   referenceAnswer?: string | null;
@@ -555,6 +571,7 @@ export interface UpsertQuestionRequest {
   defaultPoints: number;
   tags?: string[] | null;
   options: QuestionOptionItem[];
+  settings?: QuestionSettingsDto | null;
 }
 
 export interface QuestionUsageResponse {
@@ -570,8 +587,9 @@ export interface QuizExceptionDto {
   extraMinutes?: number | null;
   extraAttempts?: number | null;
   extendedCloseAt?: string | null;
-  userEmail?: string;
-  userFullName?: string;
+  reason?: string | null;
+  userEmail?: string | null;
+  userFullName?: string | null;
 }
 
 export function useQuestionsQuery(courseId: string, params?: QuestionFilterParams) {
@@ -661,6 +679,47 @@ export function useUpdateQuestionStatusMutation(courseId: string, questionId: st
   });
 }
 
+export function useSetQuestionStatusByIdMutation(courseId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({
+      questionId,
+      status,
+    }: {
+      questionId: string;
+      status: QuestionStatus;
+    }): Promise<void> => {
+      return unwrapApi(
+        (apiClient as any).PUT('/courses/{courseId}/questions/{questionId}/status', {
+          params: { path: { courseId, questionId } },
+          body: { status },
+        })
+      );
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.content.questions(courseId) });
+    },
+  });
+}
+
+export function useDeleteQuestionMutation(courseId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (questionId: string): Promise<void> => {
+      return unwrapApi(
+        (apiClient as any).DELETE('/courses/{courseId}/questions/{questionId}', {
+          params: { path: { courseId, questionId } },
+        })
+      );
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.content.questions(courseId) });
+    },
+  });
+}
+
 export function useQuestionUsageQuery(courseId: string, questionId?: string | null) {
   return useQuery({
     queryKey: queryKeys.content.questionUsage(courseId, questionId || ''),
@@ -683,10 +742,11 @@ export function useImportQuestionsMutation(courseId: string) {
       const formData = new FormData();
       formData.append('file', file);
 
+      const token = getAccessToken();
       const response = await fetch(`/api/v1/courses/${courseId}/questions/import`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${localStorage.getItem('brainmemo_access_token') || ''}`,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: formData,
       });
@@ -727,16 +787,18 @@ export function useUpsertQuizExceptionMutation(courseId: string, blockId: string
       extraMinutes,
       extraAttempts,
       extendedCloseAt,
+      reason,
     }: {
       userId: string;
       extraMinutes?: number | null;
       extraAttempts?: number | null;
       extendedCloseAt?: string | null;
+      reason?: string | null;
     }): Promise<void> => {
       return unwrapApi(
         (apiClient as any).PUT('/courses/{courseId}/quizzes/{blockId}/exceptions/{userId}', {
           params: { path: { courseId, blockId, userId } },
-          body: { extraMinutes, extraAttempts, extendedCloseAt },
+          body: { extraMinutes, extraAttempts, extendedCloseAt, reason },
         })
       );
     },

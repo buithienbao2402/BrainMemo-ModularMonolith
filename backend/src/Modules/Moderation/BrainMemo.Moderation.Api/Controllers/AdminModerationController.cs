@@ -118,15 +118,18 @@ public sealed class AdminModerationController(
     [ProducesResponseType<PagedListResponse<SanctionDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> ListSanctions(
         [FromQuery] bool? active = null,
+        [FromQuery] bool? activeOnly = null,
         [FromQuery] string? type = null,
+        [FromQuery] string? targetType = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
         CancellationToken ct = default)
     {
         if (!await IsAdminAsync(ct)) return Forbid();
 
+        bool? effectiveActive = active ?? (activeOnly == true ? true : null);
         var result = await sender
-            .Send(new ListSanctionsQuery(active, type, page, pageSize), ct)
+            .Send(new ListSanctionsQuery(effectiveActive, type, page, pageSize, targetType), ct)
             .ConfigureAwait(false);
 
         return result.IsSuccess ? Ok(result.Value) : MapErrorToResult(result.Error);
@@ -162,12 +165,14 @@ public sealed class AdminModerationController(
         [FromQuery] DateTimeOffset? to = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
+        [FromQuery] string? actorType = null,
+        [FromQuery] string? q = null,
         CancellationToken ct = default)
     {
         if (!await IsAdminAsync(ct)) return Forbid();
 
         var result = await sender
-            .Send(new ListAuditLogsQuery(action, objectType, actorUserId, from, to, page, pageSize), ct)
+            .Send(new ListAuditLogsQuery(action, objectType, actorUserId, from, to, page, pageSize, actorType, q), ct)
             .ConfigureAwait(false);
 
         return result.IsSuccess ? Ok(result.Value) : MapErrorToResult(result.Error);
@@ -219,6 +224,18 @@ public sealed class AdminModerationController(
         if (!await IsAdminAsync(ct) || !TryGetCallerId(out Guid adminId)) return Forbid();
 
         var result = await sender.Send(new RejectCoursePublishCommand(courseId, adminId, request.Reason), ct).ConfigureAwait(false);
+        return result.IsSuccess ? NoContent() : MapErrorToResult(result.Error);
+    }
+
+    [HttpPost("courses/{courseId:guid}/unpublish")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> UnpublishCoursePublish(
+        [FromRoute] Guid courseId,
+        CancellationToken ct = default)
+    {
+        if (!await IsAdminAsync(ct) || !TryGetCallerId(out Guid adminId)) return Forbid();
+
+        var result = await sender.Send(new UnpublishCoursePublishCommand(courseId, adminId), ct).ConfigureAwait(false);
         return result.IsSuccess ? NoContent() : MapErrorToResult(result.Error);
     }
 

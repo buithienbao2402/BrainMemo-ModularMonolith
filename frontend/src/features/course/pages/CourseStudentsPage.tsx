@@ -56,6 +56,8 @@ export function CourseStudentsPage() {
   const [selectedStudentToRemove, setSelectedStudentToRemove] = useState<EnrollmentDto | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isBulkDeleteModalOpen, setIsBulkDeleteModalOpen] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 20;
 
   const { data: course } = useCourseQuery(courseId);
 
@@ -69,6 +71,8 @@ export function CourseStudentsPage() {
       ? 'PENDING_APPROVAL'
       : activeTab === 'INVITED'
       ? 'INVITED'
+      : activeTab === 'LEFT'
+      ? 'LEFT'
       : 'REMOVED';
 
   const {
@@ -78,6 +82,14 @@ export function CourseStudentsPage() {
     error,
     refetch,
   } = useEnrollmentsQuery(courseId, { status: apiStatus });
+
+  const {
+    data: pendingEnrollmentsData,
+    refetch: refetchPending,
+  } = useEnrollmentsQuery(courseId, { status: 'PENDING_APPROVAL' });
+
+  const pendingRequests = pendingEnrollmentsData?.items || [];
+  const pendingCount = pendingEnrollmentsData?.meta?.totalItems ?? pendingRequests.length;
 
   const { mutateAsync: inviteLearner, isPending: isInviting } = useInviteLearnerMutation(courseId);
   const { mutateAsync: decideRequest, isPending: isDeciding } = useDecideEnrollmentRequestMutation(courseId);
@@ -118,6 +130,7 @@ export function CourseStudentsPage() {
         tone: decision === 'ACCEPTED' ? 'success' : 'default',
       });
       refetch();
+      refetchPending();
     } catch {
       pushToast({
         title: 'Thao tác thất bại',
@@ -128,12 +141,29 @@ export function CourseStudentsPage() {
   };
 
   const handleApproveAll = async () => {
-    pushToast({
-      title: 'Đã phê duyệt tất cả yêu cầu',
-      description: 'Toàn bộ 5 học viên đang chờ xét duyệt đã được tham gia khóa học.',
-      tone: 'success',
-    });
-    refetch();
+    const requestIds = pendingRequests
+      .map((req) => (req as any).requestId || req.id)
+      .filter((id): id is string => Boolean(id));
+    if (requestIds.length === 0) return;
+
+    try {
+      await Promise.all(
+        requestIds.map((requestId) => decideRequest({ requestId, decision: 'ACCEPTED' }))
+      );
+      pushToast({
+        title: 'Đã phê duyệt tất cả yêu cầu',
+        description: `Toàn bộ ${requestIds.length} học viên đang chờ xét duyệt đã được tham gia khóa học.`,
+        tone: 'success',
+      });
+      refetch();
+      refetchPending();
+    } catch {
+      pushToast({
+        title: 'Thao tác thất bại',
+        description: 'Không thể phê duyệt tất cả yêu cầu lúc này.',
+        tone: 'error',
+      });
+    }
   };
 
   const handleConfirmRemove = async () => {
@@ -157,19 +187,47 @@ export function CourseStudentsPage() {
     }
   };
 
-  const handleBulkDelete = () => {
-    pushToast({
-      title: 'Đã xóa các học viên đã chọn',
-      description: `Đã xóa ${selectedIds.length} học viên khỏi khóa học.`,
-      tone: 'default',
-    });
-    setSelectedIds([]);
-    setIsBulkDeleteModalOpen(false);
-    refetch();
+  const handleBulkDelete = async () => {
+    const targetUserIds = items
+      .filter((item) => item.id && selectedIds.includes(item.id))
+      .map((item) => item.user?.id)
+      .filter((uid): uid is string => Boolean(uid));
+
+    if (targetUserIds.length === 0) {
+      setSelectedIds([]);
+      setIsBulkDeleteModalOpen(false);
+      return;
+    }
+
+    try {
+      await Promise.all(targetUserIds.map((uid) => removeLearner(uid)));
+      pushToast({
+        title: 'Đã xóa các học viên đã chọn',
+        description: `Đã xóa ${targetUserIds.length} học viên khỏi khóa học.`,
+        tone: 'default',
+      });
+      setSelectedIds([]);
+      setIsBulkDeleteModalOpen(false);
+      refetch();
+    } catch {
+      pushToast({
+        title: 'Không thể xóa một số học viên',
+        description: 'Đã xảy ra lỗi khi xóa hàng loạt học viên.',
+        tone: 'error',
+      });
+      setIsBulkDeleteModalOpen(false);
+      refetch();
+    }
   };
 
   const items = enrollmentsData?.items || [];
   const filteredItems = items.filter((item) => {
+    if (activeTab === 'COMPLETED') {
+      const progress = (item as any).progressPercent;
+      if (typeof progress !== 'number' || progress < 100) {
+        return false;
+      }
+    }
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase();
     const nameMatch = item.user?.displayName?.toLowerCase().includes(q);
@@ -177,6 +235,10 @@ export function CourseStudentsPage() {
     const emailMatch = userEmail ? userEmail.toLowerCase().includes(q) : false;
     return Boolean(nameMatch || emailMatch);
   });
+
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedItems = filteredItems.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   const courseTitle = course?.name || 'Khóa học';
 
@@ -200,31 +262,17 @@ export function CourseStudentsPage() {
     }
   };
 
-  // Extra mock metadata for realistic rendering matching image
-  const getStudentDisplayData = (item: EnrollmentDto, index: number) => {
+  const getStudentDisplayData = (item: EnrollmentDto) => {
     const isPending = item.status === 'PENDING_APPROVAL';
     const isInvited = item.status === 'INVITED';
     const isRemoved = item.status === 'REMOVED';
-
-    // Mock progress & activity details matching Figma/screenshot
-    const progressList = [92, 68, 100, 0, 0, 25];
-    const chapterList = ['22/24 chương', '16/24 chương', '24/24 chương', '–', '–', '6/24 chương'];
-    const srsList = ['✓ 140 thẻ nhớ Mastered', '85 thẻ ôn tập hôm nay', '', '', '', ''];
-    const lastActiveList = ['15 phút trước', '2 giờ trước', 'Hôm qua', '10 phút trước', '2 ngày trước', '1 tháng trước'];
-
-    const progress = progressList[index % progressList.length] ?? 0;
-    const chapters = chapterList[index % chapterList.length] ?? '–';
-    const srs = srsList[index % srsList.length] ?? '';
-    const lastActive = lastActiveList[index % lastActiveList.length] || '15 phút trước';
+    const progress = (item as any).progressPercent as number | undefined;
     const enrolledDate = item.statusChangedAt
       ? new Date(item.statusChangedAt).toLocaleDateString('vi-VN')
-      : '12/10/2024';
+      : '-';
 
     return {
-      progress,
-      chapters,
-      srs,
-      lastActive,
+      progress: typeof progress === 'number' ? Math.round(progress) : null,
       enrolledDate,
       isPending,
       isInvited,
@@ -294,15 +342,11 @@ export function CourseStudentsPage() {
             }`}
           >
             <span>Đang học</span>
-            <span
-              className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                activeTab === 'ACTIVE'
-                  ? 'bg-[#ff7a1a] text-white'
-                  : 'bg-muted text-muted-foreground'
-              }`}
-            >
-              1.240
-            </span>
+            {activeTab === 'ACTIVE' && (
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#ff7a1a] text-white">
+                {items.length}
+              </span>
+            )}
           </button>
 
           <button
@@ -316,9 +360,11 @@ export function CourseStudentsPage() {
             }`}
           >
             <span>Đã hoàn thành</span>
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-              412
-            </span>
+            {activeTab === 'COMPLETED' && (
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#ff7a1a] text-white">
+                {filteredItems.length}
+              </span>
+            )}
           </button>
 
           <button
@@ -332,10 +378,11 @@ export function CourseStudentsPage() {
             }`}
           >
             <span>Chờ duyệt</span>
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-500 flex items-center gap-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-              5
-            </span>
+            {activeTab === 'PENDING_APPROVAL' && (
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-500">
+                {items.length}
+              </span>
+            )}
           </button>
 
           <button
@@ -349,9 +396,11 @@ export function CourseStudentsPage() {
             }`}
           >
             <span>Đã mời</span>
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-              14
-            </span>
+            {activeTab === 'INVITED' && (
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#ff7a1a] text-white">
+                {items.length}
+              </span>
+            )}
           </button>
 
           <button
@@ -365,9 +414,11 @@ export function CourseStudentsPage() {
             }`}
           >
             <span>Đã rời</span>
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-              38
-            </span>
+            {activeTab === 'LEFT' && (
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#ff7a1a] text-white">
+                {items.length}
+              </span>
+            )}
           </button>
 
           <button
@@ -381,9 +432,11 @@ export function CourseStudentsPage() {
             }`}
           >
             <span>Bị xóa</span>
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-              6
-            </span>
+            {activeTab === 'REMOVED' && (
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#ff7a1a] text-white">
+                {items.length}
+              </span>
+            )}
           </button>
         </div>
 
@@ -443,44 +496,47 @@ export function CourseStudentsPage() {
         </div>
       )}
 
-      {/* 6. BANNER: 5 YÊU CẦU XÉT DUYỆT GIA NHẬP ĐANG CHỜ */}
-      <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 dark:bg-[#251e18] p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-start gap-3.5">
-          <div className="p-2.5 rounded-xl bg-amber-500/20 text-[#ff7a1a] shrink-0">
-            <Clock className="h-5 w-5" />
-          </div>
-          <div className="space-y-0.5">
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-foreground">
-                5 yêu cầu xét duyệt gia nhập đang chờ
-              </h3>
-              <span className="h-2 w-2 rounded-full bg-amber-500" />
+      {/* 6. BANNER: YÊU CẦU XÉT DUYỆT GIA NHẬP ĐANG CHỜ (Chỉ hiển thị khi có yêu cầu thật) */}
+      {pendingCount > 0 && (
+        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 dark:bg-[#251e18] p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div className="p-2.5 rounded-xl bg-amber-500/20 text-[#ff7a1a] shrink-0">
+              <Clock className="h-5 w-5" />
             </div>
-            <p className="text-xs text-muted-foreground max-w-2xl leading-relaxed">
-              Học viên cần được bạn phê duyệt trước khi được mở khóa nội dung bài giảng và bộ thẻ SRS theo chính sách lớp Private.
-            </p>
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-bold text-foreground">
+                  {pendingCount} yêu cầu xét duyệt gia nhập đang chờ
+                </h3>
+                <span className="h-2 w-2 rounded-full bg-amber-500" />
+              </div>
+              <p className="text-xs text-muted-foreground max-w-2xl leading-relaxed">
+                Học viên cần được bạn phê duyệt trước khi được mở khóa nội dung bài giảng và bộ thẻ SRS.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0 self-end md:self-auto">
+            <button
+              type="button"
+              onClick={() => setActiveTab('PENDING_APPROVAL')}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold text-foreground bg-card border border-border hover:bg-muted transition-colors"
+            >
+              <span>Xem tất cả ({pendingCount})</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={isDeciding}
+              onClick={handleApproveAll}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white bg-[#ff7a1a] hover:bg-[#e86f17] shadow-xs transition-colors disabled:opacity-60"
+            >
+              <Check className="h-3.5 w-3.5" />
+              <span>Chấp nhận tất cả</span>
+            </button>
           </div>
         </div>
-
-        <div className="flex items-center gap-2.5 shrink-0 self-end md:self-auto">
-          <button
-            type="button"
-            onClick={() => setActiveTab('PENDING_APPROVAL')}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold text-foreground bg-card border border-border hover:bg-muted transition-colors"
-          >
-            <span>Xem tất cả (5)</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={handleApproveAll}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white bg-[#ff7a1a] hover:bg-[#e86f17] shadow-xs transition-colors"
-          >
-            <Check className="h-3.5 w-3.5" />
-            <span>Chấp nhận tất cả</span>
-          </button>
-        </div>
-      </div>
+      )}
 
       {/* 7. STUDENTS LIST TABLE */}
       {isEnrollmentsLoading ? (
@@ -536,12 +592,12 @@ export function CourseStudentsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
-                {filteredItems.map((item, index) => {
+                {paginatedItems.map((item, index) => {
                   const studentName = item.user?.displayName || 'Học viên';
                   const studentEmail = (item.user as { email?: string })?.email || 'Chưa có email';
                   const itemId = item.id || `enr-row-${index}`;
                   const isChecked = selectedIds.includes(itemId);
-                  const displayData = getStudentDisplayData(item, index);
+                  const displayData = getStudentDisplayData(item);
 
                   const initials = studentName
                     .trim()
@@ -571,7 +627,21 @@ export function CourseStudentsPage() {
                       {/* Student Info */}
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-3">
-                          {item.user?.avatarUrl ? (
+                          {item.user?.id ? (
+                            <Link to={`/users/${item.user.id}`} className="shrink-0 group">
+                              {item.user?.avatarUrl ? (
+                                <img
+                                  src={item.user.avatarUrl}
+                                  alt=""
+                                  className="h-9 w-9 rounded-full object-cover shrink-0 group-hover:ring-2 group-hover:ring-brand-orange/40 transition-all"
+                                />
+                              ) : (
+                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted font-bold text-xs text-foreground group-hover:ring-2 group-hover:ring-brand-orange/40 transition-all">
+                                  {initials || 'HV'}
+                                </div>
+                              )}
+                            </Link>
+                          ) : item.user?.avatarUrl ? (
                             <img
                               src={item.user.avatarUrl}
                               alt=""
@@ -584,9 +654,18 @@ export function CourseStudentsPage() {
                           )}
                           <div>
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <p className="font-semibold text-foreground text-sm leading-tight">
-                                {studentName}
-                              </p>
+                              {item.user?.id ? (
+                                <Link
+                                  to={`/users/${item.user.id}`}
+                                  className="font-semibold text-foreground text-sm leading-tight hover:text-brand-orange transition-colors"
+                                >
+                                  {studentName}
+                                </Link>
+                              ) : (
+                                <p className="font-semibold text-foreground text-sm leading-tight">
+                                  {studentName}
+                                </p>
+                              )}
                               {displayData.isPending && (
                                 <span className="bg-amber-500/20 text-amber-600 dark:text-amber-400 text-[10px] font-semibold px-1.5 py-0.5 rounded">
                                   Yêu cầu mới
@@ -616,11 +695,10 @@ export function CourseStudentsPage() {
                           <div className="text-xs text-muted-foreground italic">
                             Chưa kích hoạt đường link mời
                           </div>
-                        ) : (
+                        ) : displayData.progress !== null ? (
                           <div className="space-y-1 max-w-[200px]">
                             <div className="flex items-center justify-between text-[11px]">
                               <span className="font-bold text-[#ff7a1a]">{displayData.progress}%</span>
-                              <span className="text-muted-foreground">{displayData.chapters}</span>
                             </div>
                             <div className="w-full bg-muted h-1.5 rounded-full overflow-hidden">
                               <div
@@ -632,29 +710,15 @@ export function CourseStudentsPage() {
                                 style={{ width: `${displayData.progress}%` }}
                               />
                             </div>
-                            {displayData.srs && (
-                              <p
-                                className={`text-[10px] ${
-                                  displayData.srs.startsWith('✓')
-                                    ? 'text-emerald-500 dark:text-emerald-400 font-medium'
-                                    : 'text-muted-foreground'
-                                }`}
-                              >
-                                {displayData.srs}
-                              </p>
-                            )}
                           </div>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">-</span>
                         )}
                       </td>
 
                       {/* Last Active */}
                       <td className="py-3.5 px-4 text-xs text-muted-foreground">
-                        <div className="flex items-center gap-1.5">
-                          {displayData.lastActive.includes('phút') && (
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
-                          )}
-                          <span>{displayData.lastActive}</span>
-                        </div>
+                        <span>{displayData.enrolledDate}</span>
                       </td>
 
                       {/* Status */}
@@ -771,53 +835,49 @@ export function CourseStudentsPage() {
           {/* 8. TABLE FOOTER & PAGINATION */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 sm:px-5 border-t border-border bg-card text-xs text-muted-foreground">
             <div className="flex items-center gap-4">
-              <span>Hiển thị 1 - {filteredItems.length} của 1.240 học viên</span>
+              <span>
+                Hiển thị {paginatedItems.length} / {filteredItems.length} học viên
+              </span>
               <div className="flex items-center gap-1.5">
                 <span>Số hàng:</span>
-                <span className="font-semibold text-foreground">Tối đa 50</span>
+                <span className="font-semibold text-foreground">Tối đa {pageSize}</span>
               </div>
             </div>
 
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                className="h-8 w-8 rounded-lg border border-border flex items-center justify-center hover:bg-muted transition-colors disabled:opacity-40"
-                disabled
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                className="h-8 w-8 rounded-lg bg-[#ff7a1a] text-white font-semibold flex items-center justify-center shadow-xs"
-              >
-                1
-              </button>
-              <button
-                type="button"
-                className="h-8 w-8 rounded-lg border border-border flex items-center justify-center hover:bg-muted text-foreground transition-colors"
-              >
-                2
-              </button>
-              <button
-                type="button"
-                className="h-8 w-8 rounded-lg border border-border flex items-center justify-center hover:bg-muted text-foreground transition-colors"
-              >
-                3
-              </button>
-              <span className="px-1 text-muted-foreground">...</span>
-              <button
-                type="button"
-                className="h-8 w-8 rounded-lg border border-border flex items-center justify-center hover:bg-muted text-foreground transition-colors"
-              >
-                124
-              </button>
-              <button
-                type="button"
-                className="h-8 w-8 rounded-lg border border-border flex items-center justify-center hover:bg-muted transition-colors"
-              >
-                <ChevronRightIcon className="h-3.5 w-3.5" />
-              </button>
-            </div>
+            {totalPages > 1 && (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="h-8 w-8 rounded-lg border border-border flex items-center justify-center hover:bg-muted transition-colors disabled:opacity-40"
+                  disabled={safePage <= 1}
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    onClick={() => setCurrentPage(pageNum)}
+                    className={`h-8 w-8 rounded-lg flex items-center justify-center transition-colors ${
+                      safePage === pageNum
+                        ? 'bg-[#ff7a1a] text-white font-semibold shadow-xs'
+                        : 'border border-border hover:bg-muted text-foreground'
+                    }`}
+                  >
+                    {pageNum}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="h-8 w-8 rounded-lg border border-border flex items-center justify-center hover:bg-muted transition-colors disabled:opacity-40"
+                  disabled={safePage >= totalPages}
+                >
+                  <ChevronRightIcon className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

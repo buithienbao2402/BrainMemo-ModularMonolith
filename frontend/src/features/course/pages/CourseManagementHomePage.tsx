@@ -15,6 +15,9 @@ import {
   Wrench,
   Edit,
   ExternalLink,
+  Undo2,
+  Send,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   Button,
@@ -25,11 +28,17 @@ import {
   EmptyState,
   ErrorState,
   Skeleton,
+  useToast,
 } from '@/shared/ui';
-import { useMyCoursesQuery } from '../api/courseApi';
+import {
+  useMyCoursesQuery,
+  useSubmitAnyCourseReviewMutation,
+  useUnpublishAnyCourseMutation,
+} from '../api/courseApi';
 import defaultCourseCover from '@/assets/courses';
 
 export function CourseManagementHomePage() {
+  const { pushToast } = useToast();
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'UPDATING' | 'COMPLETED' | 'PAUSED' | 'HIDDEN'>('ALL');
   const [page, setPage] = useState(1);
   const pageSize = 6;
@@ -40,6 +49,41 @@ export function CourseManagementHomePage() {
     pageSize,
   });
 
+  const unpublishMutation = useUnpublishAnyCourseMutation();
+  const submitReviewMutation = useSubmitAnyCourseReviewMutation();
+
+  const handleUnpublishCourse = async (courseId: string, courseName: string) => {
+    try {
+      await unpublishMutation.mutateAsync(courseId);
+      pushToast({
+        title: `Đã hủy xuất bản khóa học "${courseName}".`,
+        tone: 'default',
+      });
+      refetch();
+    } catch (err: any) {
+      pushToast({
+        title: err?.title ?? 'Không thể hủy xuất bản khóa học.',
+        tone: 'error',
+      });
+    }
+  };
+
+  const handleSubmitReviewCourse = async (courseId: string, courseName: string) => {
+    try {
+      await submitReviewMutation.mutateAsync(courseId);
+      pushToast({
+        title: `Đã gửi yêu cầu kiểm duyệt xuất bản "${courseName}".`,
+        tone: 'success',
+      });
+      refetch();
+    } catch (err: any) {
+      pushToast({
+        title: err?.title ?? 'Không thể gửi yêu cầu kiểm duyệt.',
+        tone: 'error',
+      });
+    }
+  };
+
   const allItems = data?.items || [];
   const filteredItems =
     statusFilter === 'ALL'
@@ -49,7 +93,10 @@ export function CourseManagementHomePage() {
           return c.status === statusFilter;
         });
 
-  const totalCourses = data?.meta?.totalItems || allItems.length;
+  const totalCourses = data?.meta?.totalItems ?? allItems.length;
+  const totalPages = Math.max(1, Math.ceil(totalCourses / pageSize));
+  const startItem = totalCourses === 0 ? 0 : (page - 1) * pageSize + 1;
+  const endItem = Math.min(page * pageSize, totalCourses);
   const countUpdating = allItems.filter((c) => c.status === 'UPDATING').length;
   const countCompleted = allItems.filter((c) => c.status === 'COMPLETED').length;
   const countPaused = allItems.filter((c) => c.status === 'PAUSED').length;
@@ -152,12 +199,23 @@ export function CourseManagementHomePage() {
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredItems.map((course, idx) => {
+          {filteredItems.map((course) => {
             const courseAny = course as any;
-            const learnerCount = course.learnerCount ?? (idx === 0 ? 1240 : idx === 1 ? 840 : idx === 2 ? 3420 : idx === 3 ? 210 : idx === 4 ? 1890 : 5100);
-            const chapterCount = courseAny.chapterCount ?? (idx === 0 ? 24 : idx === 1 ? 16 : idx === 2 ? 32 : idx === 3 ? 8 : idx === 4 ? 18 : 40);
-            const avgRating = courseAny.ratingAvg ? String(courseAny.ratingAvg).replace('.', ',') : (idx === 3 ? '4,7' : idx === 0 || idx === 4 ? '4,8' : '4,9');
-            const reviewCount = courseAny.ratingCount ?? (idx === 0 ? 320 : idx === 1 ? 180 : idx === 2 ? 880 : idx === 3 ? 45 : idx === 4 ? 290 : 1120);
+            const learnerCount = course.learnerCount ?? 0;
+            const chapterCount = courseAny.chapterCount ?? 0;
+            const reviewCount = courseAny.ratingCount ?? 0;
+            const avgRating =
+              reviewCount > 0 && courseAny.ratingAvg != null
+                ? Number(courseAny.ratingAvg).toFixed(1).replace('.', ',')
+                : '0,0';
+            const pendingReviews = Number(courseAny.pendingReviews) || 0;
+            const pendingGrades = Number(courseAny.pendingGrades) || 0;
+            const hasChips =
+              pendingReviews > 0 ||
+              pendingGrades > 0 ||
+              Boolean(courseAny.isSrsSynced) ||
+              Boolean(courseAny.isDraftReviewing) ||
+              Boolean(courseAny.isContentMaintaining);
 
             const isHiddenCourse = course.accessMode === 'ONLY_ME' || (course.status as any) === 'HIDDEN' || courseAny.isHiddenWarning;
 
@@ -208,6 +266,26 @@ export function CourseManagementHomePage() {
 
                     {/* Badges on Cover matching Figma */}
                     <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
+                      {course.publishStatus === 'PUBLISHED' && (
+                        <span className="rounded bg-emerald-700/90 text-white px-2 py-0.5 text-xs font-semibold shadow-sm flex items-center gap-1">
+                          <CheckCircle2 className="h-3 w-3" /> Đã xuất bản
+                        </span>
+                      )}
+                      {course.publishStatus === 'PENDING_APPROVAL' && (
+                        <span className="rounded bg-amber-700/90 text-white px-2 py-0.5 text-xs font-semibold shadow-sm flex items-center gap-1">
+                          <Clock className="h-3 w-3" /> Chờ duyệt
+                        </span>
+                      )}
+                      {course.publishStatus === 'DRAFT' && (
+                        <span className="rounded bg-zinc-700/90 text-white px-2 py-0.5 text-xs font-semibold shadow-sm flex items-center gap-1">
+                          <FileText className="h-3 w-3" /> Bản nháp
+                        </span>
+                      )}
+                      {course.publishStatus === 'REJECTED' && (
+                        <span className="rounded bg-rose-700/90 text-white px-2 py-0.5 text-xs font-semibold shadow-sm flex items-center gap-1">
+                          <AlertTriangle className="h-3 w-3" /> Bị từ chối
+                        </span>
+                      )}
                       <span
                         className={`rounded px-2 py-0.5 text-xs font-semibold text-white shadow-sm ${
                           course.status === 'COMPLETED'
@@ -256,48 +334,50 @@ export function CourseManagementHomePage() {
                       </div>
                     </div>
 
-                    {/* Alert / Notification Chips matching Figma */}
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {/* Red chip: Pending review */}
-                      {(courseAny.pendingReviews || idx === 0 || idx === 1) && (
-                        <span className="inline-flex items-center gap-1 rounded bg-red-500/10 border border-red-500/30 px-2 py-0.5 text-[11px] font-semibold text-red-600 dark:text-red-400">
-                          <AlertCircle className="h-3 w-3" />
-                          {courseAny.pendingReviews ?? (idx === 0 ? 5 : 3)} chờ duyệt
-                        </span>
-                      )}
+                    {/* Alert / Notification Chips */}
+                    {hasChips && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {/* Red chip: Pending review */}
+                        {pendingReviews > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded bg-red-500/10 border border-red-500/30 px-2 py-0.5 text-[11px] font-semibold text-red-600 dark:text-red-400">
+                            <AlertCircle className="h-3 w-3" />
+                            {pendingReviews} chờ duyệt
+                          </span>
+                        )}
 
-                      {/* Amber chip: Pending grading */}
-                      {(courseAny.pendingGrades || idx === 0 || idx === 1 || idx === 5) && (
-                        <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                          <Clock className="h-3 w-3" />
-                          {courseAny.pendingGrades ?? (idx === 0 ? 12 : idx === 1 ? 8 : 16)} chưa chấm
-                        </span>
-                      )}
+                        {/* Amber chip: Pending grading */}
+                        {pendingGrades > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                            <Clock className="h-3 w-3" />
+                            {pendingGrades} chưa chấm
+                          </span>
+                        )}
 
-                      {/* Green chip: SRS synchronized */}
-                      {(courseAny.isSrsSynced || idx === 2) && (
-                        <span className="inline-flex items-center gap-1 rounded bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                          <ShieldCheck className="h-3 w-3" />
-                          Đã đồng bộ SRS
-                        </span>
-                      )}
+                        {/* Green chip: SRS synchronized */}
+                        {Boolean(courseAny.isSrsSynced) && (
+                          <span className="inline-flex items-center gap-1 rounded bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                            <ShieldCheck className="h-3 w-3" />
+                            Đã đồng bộ SRS
+                          </span>
+                        )}
 
-                      {/* Gray chip: Draft review for course 4 */}
-                      {(courseAny.isDraftReviewing || idx === 3) && (
-                        <span className="inline-flex items-center gap-1 rounded bg-muted border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                          <FileText className="h-3 w-3" />
-                          Bản nháp đang rà soát
-                        </span>
-                      )}
+                        {/* Gray chip: Draft review */}
+                        {Boolean(courseAny.isDraftReviewing) && (
+                          <span className="inline-flex items-center gap-1 rounded bg-muted border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                            <FileText className="h-3 w-3" />
+                            Bản nháp đang rà soát
+                          </span>
+                        )}
 
-                      {/* Muted chip: Content maintenance for course 5 */}
-                      {(courseAny.isContentMaintaining || idx === 4) && (
-                        <span className="inline-flex items-center gap-1 rounded bg-muted border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                          <Wrench className="h-3 w-3" />
-                          Đang bảo trì nội dung
-                        </span>
-                      )}
-                    </div>
+                        {/* Muted chip: Content maintenance */}
+                        {Boolean(courseAny.isContentMaintaining) && (
+                          <span className="inline-flex items-center gap-1 rounded bg-muted border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                            <Wrench className="h-3 w-3" />
+                            Đang bảo trì nội dung
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -335,6 +415,26 @@ export function CourseManagementHomePage() {
                           <span>Xem trong trang khóa học</span>
                         </Link>
                       </DropdownMenuItem>
+                      {course.publishStatus === 'PUBLISHED' && (
+                        <DropdownMenuItem
+                          className="flex items-center gap-2 cursor-pointer text-amber-600 dark:text-amber-400 focus:text-amber-600"
+                          onClick={() => handleUnpublishCourse(course.id ?? '', course.name ?? '')}
+                          disabled={unpublishMutation.isPending}
+                        >
+                          <Undo2 className="h-3.5 w-3.5" />
+                          <span>Hủy xuất bản</span>
+                        </DropdownMenuItem>
+                      )}
+                      {(course.publishStatus === 'DRAFT' || course.publishStatus === 'REJECTED') && (
+                        <DropdownMenuItem
+                          className="flex items-center gap-2 cursor-pointer text-primary focus:text-primary"
+                          onClick={() => handleSubmitReviewCourse(course.id ?? '', course.name ?? '')}
+                          disabled={submitReviewMutation.isPending}
+                        >
+                          <Send className="h-3.5 w-3.5" />
+                          <span>Gửi kiểm duyệt xuất bản</span>
+                        </DropdownMenuItem>
+                      )}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </div>
@@ -348,7 +448,7 @@ export function CourseManagementHomePage() {
       {totalCourses > 0 && (
         <div className="border-t border-border pt-6 flex items-center justify-between text-xs text-muted-foreground">
           <div>
-            Hiển thị 1 - {Math.min(pageSize, totalCourses)} của {totalCourses} khóa học
+            Hiển thị {startItem} - {endItem} của {totalCourses} khóa học
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -359,32 +459,24 @@ export function CourseManagementHomePage() {
             >
               &lt; Trang trước
             </button>
+            {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => (
+              <button
+                key={pageNum}
+                type="button"
+                onClick={() => setPage(pageNum)}
+                className={`h-7 w-7 rounded-lg text-xs font-bold transition-colors ${
+                  page === pageNum
+                    ? 'bg-primary text-white shadow-sm'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                }`}
+              >
+                {pageNum}
+              </button>
+            ))}
             <button
               type="button"
-              onClick={() => setPage(1)}
-              className={`h-7 w-7 rounded-lg text-xs font-bold transition-colors ${
-                page === 1
-                  ? 'bg-primary text-white shadow-sm'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-              }`}
-            >
-              1
-            </button>
-            <button
-              type="button"
-              onClick={() => setPage(2)}
-              className={`h-7 w-7 rounded-lg text-xs font-bold transition-colors ${
-                page === 2
-                  ? 'bg-primary text-white shadow-sm'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-              }`}
-            >
-              2
-            </button>
-            <button
-              type="button"
-              disabled={page >= 2}
-              onClick={() => setPage((p) => p + 1)}
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-40 disabled:pointer-events-none px-2 py-1"
             >
               Trang sau &gt;

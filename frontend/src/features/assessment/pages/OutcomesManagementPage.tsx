@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
   Home,
@@ -6,9 +6,11 @@ import {
   Plus,
   Edit2,
   Trash2,
-  Eye,
+  Link2,
   CheckCircle2,
   Circle,
+  Save,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { Button, Skeleton, useToast } from '@/shared/ui';
 import { useCourseQuery } from '@/features/course/api/courseApi';
@@ -19,57 +21,267 @@ import {
   useUpdateClo,
   useDeleteClo,
   useAssessableBlocks,
+  useAssessmentConfig,
+  useUpdateAssessmentConfig,
+  useUpsertComponentWeight,
   type CloDto,
+  type ComponentDto,
 } from '../api/assessmentApi';
 import { OutcomesSubNav } from '../components/OutcomesSubNav';
 import { BloomBadge } from '../components/BloomBadge';
 import { CloFormModal, type CloFormData } from '../components/CloFormModal';
 import { DeleteConfirmModal } from '../components/DeleteConfirmModal';
+import { LinkAssessmentToCloModal } from '../components/LinkAssessmentToCloModal';
+import {
+  BLOOM_6_LEVELS,
+  SCALE_1_5_LEVELS,
+  DEFAULT_CUSTOM_LEVELS,
+  CUSTOM_COLOR_PALETTE,
+  parseBloomScaleConfig,
+  mergeBloomScaleConfig,
+  getScaleLevelsForType,
+  type BloomScaleType,
+  type ScaleLevelItem,
+} from '../components/bloomScales';
 import { DEFAULT_CLOS, type MockCloItem } from '../components/outcomesMockData';
 
-type BloomScaleType = 'BLOOM_6' | 'SCALE_1_5' | 'CUSTOM';
+const EMPTY_API_CLOS: CloDto[] = [];
+const EMPTY_API_BLOCKS: ComponentDto[] = [];
 
 export function OutcomesManagementPage() {
   const { courseId = '' } = useParams<{ courseId: string }>();
   const { pushToast } = useToast();
 
   const { data: course } = useCourseQuery(courseId);
-  const { data: apiClos = [], isLoading: isClosLoading } = useClos(courseId);
-  const { data: assessableBlocks = [] } = useAssessableBlocks(courseId);
+  const { data: apiClos = EMPTY_API_CLOS, isLoading: isClosLoading } = useClos(courseId);
+  const { data: assessableBlocks = EMPTY_API_BLOCKS } = useAssessableBlocks(courseId);
+  const { data: config } = useAssessmentConfig(courseId);
 
   const createCloMutation = useCreateClo(courseId);
   const updateCloMutation = useUpdateClo(courseId);
   const deleteCloMutation = useDeleteClo(courseId);
+  const updateConfigMutation = useUpdateAssessmentConfig(courseId);
+  const upsertComponentWeightMutation = useUpsertComponentWeight(courseId);
 
-  // Selected Bloom scale type
+  // Selected Bloom scale type & custom levels (persisted in AssessmentConfig.bloomScale)
   const [bloomScaleType, setBloomScaleType] = useState<BloomScaleType>('BLOOM_6');
+  const [customLevels, setCustomLevels] = useState<ScaleLevelItem[]>(DEFAULT_CUSTOM_LEVELS);
+  const [isEditingCustomScale, setIsEditingCustomScale] = useState(false);
 
   // Modal states
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [editingClo, setEditingClo] = useState<CloFormData | null>(null);
   const [cloToDelete, setCloToDelete] = useState<{ id: string; code: string } | null>(null);
+  const [cloToLink, setCloToLink] = useState<{
+    id: string;
+    code: string;
+    description: string;
+  } | null>(null);
 
-  // Local overrides for added/edited weights and methods if not in standard CloDto
-  const [extraCloData, setExtraCloData] = useState<Record<string, { weight?: number; assessmentMethod?: string }>>({});
+  // Sync Bloom scale configuration from backend AssessmentConfig
+  useEffect(() => {
+    if (!config?.bloomScale) return;
+    const parsed = parseBloomScaleConfig(config.bloomScale);
+    if (
+      parsed.scaleType === 'BLOOM_6' ||
+      parsed.scaleType === 'SCALE_1_5' ||
+      parsed.scaleType === 'CUSTOM'
+    ) {
+      setBloomScaleType(parsed.scaleType);
+    }
+    if (Array.isArray(parsed.customLevels) && parsed.customLevels.length > 0) {
+      setCustomLevels(parsed.customLevels);
+    }
+  }, [config]);
+
+  const savedBloomConfig = useMemo(
+    () => parseBloomScaleConfig(config?.bloomScale),
+    [config?.bloomScale]
+  );
+
+  const activeScaleLevels = useMemo(
+    () => getScaleLevelsForType(bloomScaleType, customLevels),
+    [bloomScaleType, customLevels]
+  );
 
   const courseTitle = course?.name || 'Khóa học';
+  const isMock = import.meta.env.VITE_USE_MOCK === 'true';
 
-  // Merge API CLOs with default demonstration items if list is empty or minimal
-  const displayClos: MockCloItem[] =
-    apiClos.length > 0
-      ? apiClos.map((c: CloDto, index: number) => {
-          const fallback = DEFAULT_CLOS[index % DEFAULT_CLOS.length] ?? DEFAULT_CLOS[0]!;
-          const extra = extraCloData[c.id] || {};
-          return {
-            id: c.id,
-            code: c.code || fallback.code,
-            description: c.description || fallback.description,
-            bloomLevelCode: c.bloomLevelCode || fallback.bloomLevelCode,
-            weight: extra.weight ?? fallback.weight,
-            assessmentMethod: extra.assessmentMethod ?? fallback.assessmentMethod,
-          };
-        })
-      : DEFAULT_CLOS;
+  const displayClos: MockCloItem[] = useMemo(() => {
+    if (apiClos.length > 0) {
+      return apiClos.map((c: CloDto, index: number) => {
+        const fallback = isMock
+          ? (DEFAULT_CLOS[index % DEFAULT_CLOS.length] ?? DEFAULT_CLOS[0]!)
+          : undefined;
+        const persistedWeight =
+          savedBloomConfig.cloWeights?.[c.id] ??
+          savedBloomConfig.cloWeights?.[c.code] ??
+          savedBloomConfig.cloMeta?.[c.id]?.weight;
+
+        // Compute linked assessment methods from real assessableBlocks
+        const linkedMethods = assessableBlocks
+          .map((block) => {
+            const cw = block.cloWeights?.find((w) => w.cloId === c.id);
+            return cw ? `${block.title} (${cw.weight}%)` : null;
+          })
+          .filter((v): v is string => Boolean(v));
+
+        const persistedMethod = savedBloomConfig.cloMeta?.[c.id]?.assessmentMethod;
+        const resolvedMethod =
+          linkedMethods.length > 0
+            ? linkedMethods.join(', ')
+            : persistedMethod ?? fallback?.assessmentMethod ?? '';
+
+        return {
+          id: c.id,
+          code: c.code || fallback?.code || `CLO${index + 1}`,
+          description: c.description || fallback?.description || '',
+          bloomLevelCode: c.bloomLevelCode || fallback?.bloomLevelCode || '',
+          weight: persistedWeight ?? fallback?.weight ?? 0,
+          assessmentMethod: resolvedMethod,
+        };
+      });
+    }
+    return isMock ? DEFAULT_CLOS : [];
+  }, [apiClos, assessableBlocks, isMock, savedBloomConfig]);
+
+  const persistConfigWithBloomPatch = async (
+    patch: Parameters<typeof mergeBloomScaleConfig>[1]
+  ) => {
+    await updateConfigMutation.mutateAsync({
+      passThreshold: config?.passThreshold ?? 50,
+      scoreSelectionRule: config?.scoreSelectionRule || 'HIGHEST',
+      gradeScale: config?.gradeScale ?? null,
+      achievementLevels: config?.achievementLevels ?? null,
+      ploEnabled: config?.ploEnabled ?? false,
+      bloomScale: mergeBloomScaleConfig(config?.bloomScale, patch),
+    });
+  };
+
+  const handleSelectBloomScale = async (nextType: BloomScaleType) => {
+    const previousType = bloomScaleType;
+    setBloomScaleType(nextType);
+    setIsEditingCustomScale(nextType === 'CUSTOM');
+
+    try {
+      await persistConfigWithBloomPatch({
+        scaleType: nextType,
+        customLevels: nextType === 'CUSTOM' ? customLevels : savedBloomConfig.customLevels,
+      });
+      pushToast({
+        title: 'Đã cập nhật thang đo',
+        description:
+          nextType === 'BLOOM_6'
+            ? 'Áp dụng thang Bloom 6 mức chuẩn.'
+            : nextType === 'SCALE_1_5'
+              ? 'Áp dụng thang số 1 - 5 (Beginner → Mastery).'
+              : 'Đã chuyển sang thang đo tự đặt. Hãy tùy chỉnh các bậc bên dưới và nhấn Lưu.',
+        tone: 'success',
+      });
+    } catch {
+      setBloomScaleType(previousType);
+      pushToast({
+        title: 'Không thể lưu thang đo',
+        description: 'Có lỗi xảy ra khi cập nhật cấu hình thang đo cho khóa học.',
+        tone: 'error',
+      });
+    }
+  };
+
+  const handleAddCustomLevel = () => {
+    const nextNum = customLevels.length + 1;
+    const palette = CUSTOM_COLOR_PALETTE[(nextNum - 1) % CUSTOM_COLOR_PALETTE.length]!;
+    setCustomLevels((prev) => [
+      ...prev,
+      {
+        code: `M${nextNum}`,
+        levelLabel: `M${nextNum}`,
+        labelVi: `Bậc ${nextNum}`,
+        labelEn: `Level ${nextNum}`,
+        description: 'Mô tả mức độ nhận thức',
+        colorClass: palette.colorClass,
+        badgeClass: palette.badgeClass,
+      },
+    ]);
+    setIsEditingCustomScale(true);
+  };
+
+  const handleUpdateCustomLevel = (
+    idx: number,
+    field: keyof ScaleLevelItem,
+    value: string
+  ) => {
+    setCustomLevels((prev) =>
+      prev.map((lvl, i) => {
+        if (i !== idx) return lvl;
+        if (field === 'levelLabel') {
+          const trimmed = value.trim() || `M${i + 1}`;
+          return { ...lvl, levelLabel: value, code: trimmed.toUpperCase() };
+        }
+        return { ...lvl, [field]: value };
+      })
+    );
+  };
+
+  const handleCycleCustomLevelColor = (idx: number) => {
+    setCustomLevels((prev) =>
+      prev.map((lvl, i) => {
+        if (i !== idx) return lvl;
+        const curIdx = CUSTOM_COLOR_PALETTE.findIndex((p) => p.colorClass === lvl.colorClass);
+        const nextPalette = CUSTOM_COLOR_PALETTE[(curIdx + 1) % CUSTOM_COLOR_PALETTE.length]!;
+        return {
+          ...lvl,
+          colorClass: nextPalette.colorClass,
+          badgeClass: nextPalette.badgeClass,
+        };
+      })
+    );
+  };
+
+  const handleDeleteCustomLevel = (idx: number) => {
+    if (customLevels.length <= 1) {
+      pushToast({
+        title: 'Không thể xóa',
+        description: 'Thang đo tùy chỉnh cần có ít nhất 1 mức độ.',
+        tone: 'error',
+      });
+      return;
+    }
+    setCustomLevels((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleSaveCustomScale = async () => {
+    const sanitized = customLevels.map((lvl, i) => {
+      const label = lvl.levelLabel.trim() || `M${i + 1}`;
+      return {
+        ...lvl,
+        levelLabel: label,
+        code: (lvl.code || label).trim().toUpperCase(),
+        labelVi: lvl.labelVi.trim() || `Mức ${i + 1}`,
+        labelEn: lvl.labelEn.trim() || `Level ${i + 1}`,
+      };
+    });
+
+    setCustomLevels(sanitized);
+    try {
+      await persistConfigWithBloomPatch({
+        scaleType: 'CUSTOM',
+        customLevels: sanitized,
+      });
+      setIsEditingCustomScale(false);
+      pushToast({
+        title: 'Đã lưu thang đo tùy chỉnh',
+        description: `Đã lưu ${sanitized.length} bậc thang đo cho khóa học.`,
+        tone: 'success',
+      });
+    } catch {
+      pushToast({
+        title: 'Lưu thang đo thất bại',
+        description: 'Không thể lưu thang đo tùy chỉnh lúc này.',
+        tone: 'error',
+      });
+    }
+  };
 
   const handleOpenCreate = () => {
     setEditingClo(null);
@@ -90,9 +302,9 @@ export function OutcomesManagementPage() {
 
   const handleSaveClo = async (formData: CloFormData) => {
     try {
+      let targetId = formData.id;
       if (formData.id) {
-        // Update existing CLO
-        await updateCloMutation.mutateAsync({
+        const updated = await updateCloMutation.mutateAsync({
           id: formData.id,
           payload: {
             code: formData.code,
@@ -101,47 +313,48 @@ export function OutcomesManagementPage() {
             linkedPloIds: [],
           },
         });
-        setExtraCloData((prev) => ({
-          ...prev,
-          [formData.id!]: {
-            weight: formData.weight,
-            assessmentMethod: formData.assessmentMethod,
-          },
-        }));
-        pushToast({
-          title: 'Cập nhật thành công',
-          description: `Đã cập nhật thông tin chuẩn đầu ra ${formData.code}.`,
-          tone: 'success',
-        });
+        targetId = updated?.id ?? formData.id;
       } else {
-        // Create new CLO
         const created = await createCloMutation.mutateAsync({
           code: formData.code,
           description: formData.description,
           bloomLevelCode: formData.bloomLevelCode,
           linkedPloIds: [],
         });
-        if (created?.id) {
-          setExtraCloData((prev) => ({
-            ...prev,
-            [created.id]: {
-              weight: formData.weight,
-              assessmentMethod: formData.assessmentMethod,
-            },
-          }));
-        }
-        pushToast({
-          title: 'Tạo CLO thành công',
-          description: `Đã thêm mới chuẩn đầu ra ${formData.code}.`,
-          tone: 'success',
+        targetId = created?.id;
+      }
+
+      if (targetId) {
+        const nextWeights = { ...(savedBloomConfig.cloWeights ?? {}) };
+        nextWeights[targetId] = formData.weight;
+        nextWeights[formData.code] = formData.weight;
+
+        const nextMeta = { ...(savedBloomConfig.cloMeta ?? {}) };
+        nextMeta[targetId] = {
+          weight: formData.weight,
+          assessmentMethod: formData.assessmentMethod,
+        };
+
+        await persistConfigWithBloomPatch({
+          cloWeights: nextWeights,
+          cloMeta: nextMeta,
         });
       }
-    } catch {
+
+      pushToast({
+        title: formData.id ? 'Cập nhật thành công' : 'Tạo CLO thành công',
+        description: formData.id
+          ? `Đã cập nhật thông tin chuẩn đầu ra ${formData.code}.`
+          : `Đã thêm mới chuẩn đầu ra ${formData.code}.`,
+        tone: 'success',
+      });
+    } catch (err: any) {
       pushToast({
         title: 'Thao tác thất bại',
-        description: 'Không thể lưu chuẩn đầu ra lúc này.',
+        description: err?.detail || err?.message || 'Không thể lưu chuẩn đầu ra lúc này.',
         tone: 'error',
       });
+      throw err;
     }
   };
 
@@ -149,18 +362,79 @@ export function OutcomesManagementPage() {
     if (!cloToDelete) return;
     try {
       await deleteCloMutation.mutateAsync(cloToDelete.id);
+
+      const nextWeights = { ...(savedBloomConfig.cloWeights ?? {}) };
+      delete nextWeights[cloToDelete.id];
+      delete nextWeights[cloToDelete.code];
+      const nextMeta = { ...(savedBloomConfig.cloMeta ?? {}) };
+      delete nextMeta[cloToDelete.id];
+
+      await persistConfigWithBloomPatch({
+        cloWeights: nextWeights,
+        cloMeta: nextMeta,
+      }).catch(() => {});
+
       pushToast({
         title: 'Đã xóa CLO',
         description: `Đã xóa chuẩn đầu ra ${cloToDelete.code} khỏi khóa học.`,
         tone: 'default',
       });
       setCloToDelete(null);
-    } catch {
+    } catch (err: any) {
       pushToast({
         title: 'Không thể xóa CLO',
-        description: 'Chuẩn đầu ra này đang được gán trong ma trận bài đánh giá.',
+        description:
+          err?.detail ||
+          err?.message ||
+          'Chuẩn đầu ra này đang được gán trong ma trận bài đánh giá.',
         tone: 'error',
       });
+    }
+  };
+
+  const handleSaveCloLinks = async (
+    updates: Array<{ block: ComponentDto; linked: boolean; weight: number }>
+  ) => {
+    if (!cloToLink) return;
+    try {
+      for (const { block, linked, weight } of updates) {
+        const existingWeights = block.cloWeights ?? [];
+        const hasExisting = existingWeights.some((w) => w.cloId === cloToLink.id);
+        const existingVal = existingWeights.find((w) => w.cloId === cloToLink.id)?.weight;
+
+        // Skip unchanged blocks
+        if (!linked && !hasExisting) continue;
+        if (linked && hasExisting && existingVal === weight) continue;
+
+        const nextCloWeights = existingWeights
+          .filter((w) => w.cloId !== cloToLink.id)
+          .map((w) => ({ cloId: w.cloId, weight: w.weight }));
+
+        if (linked && weight > 0) {
+          nextCloWeights.push({ cloId: cloToLink.id, weight });
+        }
+
+        await upsertComponentWeightMutation.mutateAsync({
+          blockId: block.blockId,
+          payload: {
+            courseWeight: block.courseWeight ?? 0,
+            cloWeights: nextCloWeights,
+          },
+        });
+      }
+
+      pushToast({
+        title: 'Đã cập nhật liên kết bài đánh giá',
+        description: `Đã lưu liên kết bài tập/bài kiểm tra cho ${cloToLink.code}.`,
+        tone: 'success',
+      });
+    } catch (err: any) {
+      pushToast({
+        title: 'Không thể lưu liên kết',
+        description: err?.detail || err?.message || 'Vui lòng thử lại sau.',
+        tone: 'error',
+      });
+      throw err;
     }
   };
 
@@ -201,7 +475,7 @@ export function OutcomesManagementPage() {
       <OutcomesSubNav
         courseId={courseId}
         activeTab="clos"
-        matrixCount={assessableBlocks.length || 6}
+        matrixCount={assessableBlocks.length}
       />
 
       {/* 4. SECTION 1: THANG MỨC BLOOM ÁP DỤNG */}
@@ -209,11 +483,48 @@ export function OutcomesManagementPage() {
         aria-labelledby="bloom-scale-heading"
         className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xs space-y-5"
       >
-        <div className="flex items-center gap-2.5">
-          <span className="h-4 w-1.5 rounded-full bg-[#ff7a1a]" aria-hidden="true" />
-          <h2 id="bloom-scale-heading" className="text-sm sm:text-base font-bold uppercase tracking-wider text-foreground">
-            Thang mức Bloom áp dụng
-          </h2>
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2.5">
+            <span className="h-4 w-1.5 rounded-full bg-[#ff7a1a]" aria-hidden="true" />
+            <h2 id="bloom-scale-heading" className="text-sm sm:text-base font-bold uppercase tracking-wider text-foreground">
+              Thang mức Bloom áp dụng
+            </h2>
+          </div>
+
+          {bloomScaleType === 'CUSTOM' && (
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsEditingCustomScale((v) => !v)}
+                className="rounded-xl text-xs font-semibold gap-1.5"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>{isEditingCustomScale ? 'Xem trước thang đo' : 'Tùy chỉnh thang đo'}</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleAddCustomLevel}
+                className="rounded-xl text-xs font-semibold gap-1.5"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Thêm bậc thang đo</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleSaveCustomScale}
+                disabled={updateConfigMutation.isPending}
+                className="bg-[#ff7a1a] hover:bg-[#e86f17] text-white rounded-xl text-xs font-semibold gap-1.5"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{updateConfigMutation.isPending ? 'Đang lưu...' : 'Lưu thang đo'}</span>
+              </Button>
+            </div>
+          )}
         </div>
 
         {/* 3 Option Radio Cards */}
@@ -221,7 +532,7 @@ export function OutcomesManagementPage() {
           {/* Option 1: Bloom 6 mức chuẩn */}
           <button
             type="button"
-            onClick={() => setBloomScaleType('BLOOM_6')}
+            onClick={() => handleSelectBloomScale('BLOOM_6')}
             className={`flex items-start justify-between p-4 rounded-xl border text-left transition-all ${
               bloomScaleType === 'BLOOM_6'
                 ? 'border-[#ff7a1a] bg-[#ff7a1a]/5 ring-1 ring-[#ff7a1a]/30'
@@ -246,7 +557,7 @@ export function OutcomesManagementPage() {
           {/* Option 2: Thang số 1 - 5 */}
           <button
             type="button"
-            onClick={() => setBloomScaleType('SCALE_1_5')}
+            onClick={() => handleSelectBloomScale('SCALE_1_5')}
             className={`flex items-start justify-between p-4 rounded-xl border text-left transition-all ${
               bloomScaleType === 'SCALE_1_5'
                 ? 'border-[#ff7a1a] bg-[#ff7a1a]/5 ring-1 ring-[#ff7a1a]/30'
@@ -271,7 +582,7 @@ export function OutcomesManagementPage() {
           {/* Option 3: Tự đặt thang đo */}
           <button
             type="button"
-            onClick={() => setBloomScaleType('CUSTOM')}
+            onClick={() => handleSelectBloomScale('CUSTOM')}
             className={`flex items-start justify-between p-4 rounded-xl border text-left transition-all ${
               bloomScaleType === 'CUSTOM'
                 ? 'border-[#ff7a1a] bg-[#ff7a1a]/5 ring-1 ring-[#ff7a1a]/30'
@@ -294,29 +605,152 @@ export function OutcomesManagementPage() {
           </button>
         </div>
 
-        {/* 6 Bloom Levels Row */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-1">
-          {[
-            { code: 'C1', vi: 'Nhớ', en: 'Remember', color: 'text-sky-500 dark:text-sky-400' },
-            { code: 'C2', vi: 'Hiểu', en: 'Understand', color: 'text-teal-600 dark:text-teal-400' },
-            { code: 'C3', vi: 'Vận dụng', en: 'Apply', color: 'text-emerald-600 dark:text-emerald-400' },
-            { code: 'C4', vi: 'Phân tích', en: 'Analyze', color: 'text-amber-600 dark:text-amber-400' },
-            { code: 'C5', vi: 'Đánh giá', en: 'Evaluate', color: 'text-violet-600 dark:text-violet-400' },
-            { code: 'C6', vi: 'Sáng tạo', en: 'Create', color: 'text-purple-600 dark:text-purple-400' },
-          ].map((item) => (
-            <div
-              key={item.code}
-              className="flex flex-col items-center justify-center p-3 rounded-xl border border-border/80 bg-card/60 hover:bg-muted/20 transition-colors"
-            >
-              <span className={`text-xs font-bold ${item.color}`}>
-                {item.code} - {item.vi}
-              </span>
-              <span className="text-[11px] text-muted-foreground mt-0.5">
-                {item.en}
-              </span>
-            </div>
-          ))}
-        </div>
+        {/* Scale Illustration / Customizer Row */}
+        {bloomScaleType === 'BLOOM_6' && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-1">
+            {BLOOM_6_LEVELS.map((item) => (
+              <div
+                key={item.code}
+                className="flex flex-col items-center justify-center p-3 rounded-xl border border-border/80 bg-card/60 hover:bg-muted/20 transition-colors"
+              >
+                <span className={`text-xs font-bold ${item.colorClass}`}>
+                  {item.levelLabel} - {item.labelVi}
+                </span>
+                <span className="text-[11px] text-muted-foreground mt-0.5">
+                  {item.labelEn}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {bloomScaleType === 'SCALE_1_5' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-1">
+            {SCALE_1_5_LEVELS.map((item) => (
+              <div
+                key={item.code}
+                className="flex flex-col items-center justify-center text-center p-3 rounded-xl border border-border/80 bg-card/60 hover:bg-muted/20 transition-colors"
+              >
+                <span className={`text-xs font-bold ${item.colorClass}`}>
+                  {item.levelLabel} - {item.labelVi}
+                </span>
+                <span className="text-[11px] font-medium text-foreground/80 mt-0.5">
+                  {item.labelEn}
+                </span>
+                {item.description && (
+                  <span className="text-[11px] text-muted-foreground mt-1 leading-snug">
+                    {item.description}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {bloomScaleType === 'CUSTOM' && (
+          <div className="space-y-3 pt-1">
+            {isEditingCustomScale ? (
+              <div className="space-y-2.5">
+                {customLevels.map((lvl, idx) => (
+                  <div
+                    key={`${lvl.code}-${idx}`}
+                    className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center p-3 rounded-xl border border-border/80 bg-muted/20"
+                  >
+                    <div className="sm:col-span-2">
+                      <label className="text-[10px] font-bold uppercase text-muted-foreground block mb-1">
+                        Ký hiệu
+                      </label>
+                      <input
+                        type="text"
+                        value={lvl.levelLabel}
+                        onChange={(e) => handleUpdateCustomLevel(idx, 'levelLabel', e.target.value)}
+                        placeholder="M1"
+                        className="w-full h-8 px-2.5 text-xs font-bold rounded-lg border border-input bg-background focus:outline-none focus:ring-1 focus:ring-[#ff7a1a]"
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className="text-[10px] font-bold uppercase text-muted-foreground block mb-1">
+                        Tên mức (Tiếng Việt)
+                      </label>
+                      <input
+                        type="text"
+                        value={lvl.labelVi}
+                        onChange={(e) => handleUpdateCustomLevel(idx, 'labelVi', e.target.value)}
+                        placeholder="Nhận biết"
+                        className="w-full h-8 px-2.5 text-xs font-medium rounded-lg border border-input bg-background focus:outline-none focus:ring-1 focus:ring-[#ff7a1a]"
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className="text-[10px] font-bold uppercase text-muted-foreground block mb-1">
+                        Nhãn phụ / Tiếng Anh
+                      </label>
+                      <input
+                        type="text"
+                        value={lvl.labelEn}
+                        onChange={(e) => handleUpdateCustomLevel(idx, 'labelEn', e.target.value)}
+                        placeholder="Awareness"
+                        className="w-full h-8 px-2.5 text-xs rounded-lg border border-input bg-background focus:outline-none focus:ring-1 focus:ring-[#ff7a1a]"
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className="text-[10px] font-bold uppercase text-muted-foreground block mb-1">
+                        Mô tả ngắn
+                      </label>
+                      <input
+                        type="text"
+                        value={lvl.description || ''}
+                        onChange={(e) => handleUpdateCustomLevel(idx, 'description', e.target.value)}
+                        placeholder="Mô tả tiêu chí..."
+                        className="w-full h-8 px-2.5 text-xs rounded-lg border border-input bg-background focus:outline-none focus:ring-1 focus:ring-[#ff7a1a]"
+                      />
+                    </div>
+                    <div className="sm:col-span-1 flex items-end justify-end gap-1 pt-4 sm:pt-0">
+                      <button
+                        type="button"
+                        onClick={() => handleCycleCustomLevelColor(idx)}
+                        title="Đổi màu hiển thị"
+                        aria-label={`Đổi màu bậc ${lvl.levelLabel}`}
+                        className={`px-2 py-1 rounded-lg border text-[11px] font-bold ${lvl.colorClass} border-border hover:bg-muted`}
+                      >
+                        Màu
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCustomLevel(idx)}
+                        title="Xóa bậc thang đo"
+                        aria-label={`Xóa bậc ${lvl.levelLabel}`}
+                        className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                {customLevels.map((item, idx) => (
+                  <div
+                    key={`${item.code}-${idx}`}
+                    className="flex flex-col items-center justify-center text-center p-3 rounded-xl border border-border/80 bg-card/60 hover:bg-muted/20 transition-colors"
+                  >
+                    <span className={`text-xs font-bold ${item.colorClass}`}>
+                      {item.levelLabel} - {item.labelVi}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground mt-0.5">
+                      {item.labelEn}
+                    </span>
+                    {item.description && (
+                      <span className="text-[11px] text-muted-foreground/80 mt-1 line-clamp-2">
+                        {item.description}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {/* 5. SECTION 2: DANH SÁCH CLO CỦA KHÓA HỌC */}
@@ -340,12 +774,17 @@ export function OutcomesManagementPage() {
             className="bg-[#ff7a1a] hover:bg-[#e86f17] text-white font-semibold flex items-center gap-2 px-4 py-2 rounded-xl shadow-xs shrink-0"
           >
             <Plus className="h-4 w-4" />
-            <span>+ Thêm CLO</span>
+            <span>Thêm CLO</span>
           </Button>
         </div>
 
         {/* CLO Data Table */}
-        <div className="overflow-x-auto">
+        <div
+          className="overflow-x-auto"
+          tabIndex={0}
+          role="region"
+          aria-labelledby="clo-list-heading"
+        >
           <table className="w-full text-left text-sm border-collapse">
             <thead>
               <tr className="border-b border-border/70 text-xs font-bold text-muted-foreground uppercase tracking-wider bg-muted/20">
@@ -353,94 +792,112 @@ export function OutcomesManagementPage() {
                 <th scope="col" className="py-3 px-4 sm:px-6">Mô tả chuẩn đầu ra</th>
                 <th scope="col" className="py-3 px-4 sm:px-6 w-36">Mức Bloom</th>
                 <th scope="col" className="py-3 px-4 sm:px-6 w-36">Tỷ trọng</th>
-                <th scope="col" className="py-3 px-4 sm:px-6 w-28 text-right">Thao tác</th>
+                <th scope="col" className="py-3 px-4 sm:px-6 w-32 text-right">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
-              {displayClos.map((clo) => {
-                return (
-                  <tr
-                    key={clo.id}
-                    className="hover:bg-muted/30 transition-colors group"
-                  >
-                    {/* Mã */}
-                    <td className="py-4 px-4 sm:px-6 font-bold text-[#ff7a1a] whitespace-nowrap">
-                      {clo.code}
-                    </td>
+              {displayClos.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-12 px-6 text-center text-sm text-muted-foreground">
+                    <p>Khóa học chưa có chuẩn đầu ra (CLO) nào.</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleOpenCreate}
+                      className="mt-3 rounded-xl gap-1.5"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>Tạo CLO đầu tiên</span>
+                    </Button>
+                  </td>
+                </tr>
+              ) : (
+                displayClos.map((clo) => {
+                  return (
+                    <tr
+                      key={clo.id}
+                      className="hover:bg-muted/30 transition-colors group"
+                    >
+                      {/* Mã */}
+                      <td className="py-4 px-4 sm:px-6 font-bold text-[#ff7a1a] whitespace-nowrap">
+                        {clo.code}
+                      </td>
 
-                    {/* Mô tả */}
-                    <td className="py-4 px-4 sm:px-6 space-y-1">
-                      <p className="font-medium text-foreground leading-relaxed">
-                        {clo.description}
-                      </p>
-                      {clo.assessmentMethod && (
-                        <p className="text-xs text-muted-foreground">
-                          Đánh giá qua: <span className="text-foreground/80">{clo.assessmentMethod}</span>
+                      {/* Mô tả */}
+                      <td className="py-4 px-4 sm:px-6 space-y-1">
+                        <p className="font-medium text-foreground leading-relaxed">
+                          {clo.description}
                         </p>
-                      )}
-                    </td>
+                        {clo.assessmentMethod && (
+                          <p className="text-xs text-muted-foreground">
+                            Đánh giá qua: <span className="text-foreground/80">{clo.assessmentMethod}</span>
+                          </p>
+                        )}
+                      </td>
 
-                    {/* Mức Bloom */}
-                    <td className="py-4 px-4 sm:px-6 whitespace-nowrap">
-                      <BloomBadge levelCode={clo.bloomLevelCode} />
-                    </td>
+                      {/* Mức Bloom */}
+                      <td className="py-4 px-4 sm:px-6 whitespace-nowrap">
+                        <BloomBadge levelCode={clo.bloomLevelCode} customLevels={activeScaleLevels} />
+                      </td>
 
-                    {/* Tỷ trọng */}
-                    <td className="py-4 px-4 sm:px-6 whitespace-nowrap">
-                      <div className="space-y-1">
-                        <span className="text-xs font-bold text-foreground block">
-                          {clo.weight}%
-                        </span>
-                        <div className="w-24 sm:w-28 h-1.5 rounded-full bg-muted overflow-hidden">
-                          <div
-                            className="bg-[#ff7a1a] h-full rounded-full transition-all duration-300"
-                            style={{ width: `${Math.min(100, clo.weight)}%` }}
-                          />
+                      {/* Tỷ trọng */}
+                      <td className="py-4 px-4 sm:px-6 whitespace-nowrap">
+                        <div className="space-y-1">
+                          <span className="text-xs font-bold text-foreground block">
+                            {clo.weight}%
+                          </span>
+                          <div className="w-24 sm:w-28 h-1.5 rounded-full bg-muted overflow-hidden">
+                            <div
+                              className="bg-[#ff7a1a] h-full rounded-full transition-all duration-300"
+                              style={{ width: `${Math.min(100, clo.weight)}%` }}
+                            />
+                          </div>
                         </div>
-                      </div>
-                    </td>
+                      </td>
 
-                    {/* Thao tác */}
-                    <td className="py-4 px-4 sm:px-6 whitespace-nowrap text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            pushToast({
-                              title: `Chi tiết ${clo.code}`,
-                              description: `${clo.description} • Đánh giá qua: ${clo.assessmentMethod || 'Quizzes / Lab'}`,
-                              tone: 'default',
-                            });
-                          }}
-                          title="Xem chi tiết CLO"
-                          aria-label={`Xem chi tiết ${clo.code}`}
-                          className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                        >
-                          <Eye className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEdit(clo)}
-                          title="Chỉnh sửa CLO"
-                          aria-label={`Chỉnh sửa ${clo.code}`}
-                          className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                        >
-                          <Edit2 className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCloToDelete({ id: clo.id, code: clo.code })}
-                          title="Xóa CLO"
-                          aria-label={`Xóa ${clo.code}`}
-                          className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+                      {/* Thao tác */}
+                      <td className="py-4 px-4 sm:px-6 whitespace-nowrap text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCloToLink({
+                                id: clo.id,
+                                code: clo.code,
+                                description: clo.description,
+                              })
+                            }
+                            title="Thêm bài tập liên kết tới CLO"
+                            aria-label={`Thêm bài tập liên kết tới ${clo.code}`}
+                            className="p-1.5 rounded-lg text-muted-foreground hover:text-[#ff7a1a] hover:bg-[#ff7a1a]/10 transition-colors"
+                          >
+                            <Link2 className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(clo)}
+                            title="Chỉnh sửa CLO"
+                            aria-label={`Chỉnh sửa ${clo.code}`}
+                            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                          >
+                            <Edit2 className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCloToDelete({ id: clo.id, code: clo.code })}
+                            title="Xóa CLO"
+                            aria-label={`Xóa ${clo.code}`}
+                            className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
@@ -452,7 +909,18 @@ export function OutcomesManagementPage() {
         onClose={() => setIsFormModalOpen(false)}
         onSave={handleSaveClo}
         initialData={editingClo}
-        defaultCode={`CL0${displayClos.length + 1}`}
+        defaultCode={`CLO${displayClos.length + 1}`}
+        scaleLevels={activeScaleLevels}
+      />
+
+      {/* Link Assessment to CLO Modal */}
+      <LinkAssessmentToCloModal
+        isOpen={Boolean(cloToLink)}
+        onClose={() => setCloToLink(null)}
+        courseId={courseId}
+        clo={cloToLink}
+        assessableBlocks={assessableBlocks}
+        onSaveLinks={handleSaveCloLinks}
       />
 
       {/* Delete Confirmation Modal */}

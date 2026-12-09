@@ -10,7 +10,7 @@ export type SanctionType =
   | 'ACCOUNT_LOCK_PERMANENT'
   | 'COURSE_PERMANENT_DELETE';
 
-export type SanctionTargetType = 'COURSE' | 'COMMENT' | 'ACCOUNT';
+export type SanctionTargetType = 'COURSE' | 'COMMENT' | 'ACCOUNT' | 'USER';
 export type SanctionStatus = 'ACTIVE' | 'LIFTED' | 'EXPIRED';
 export type LiftKind = 'MANUAL' | 'AUTO_EXPIRED';
 
@@ -27,29 +27,46 @@ export type AuditAction =
 
 export type AuditObjectType = 'REPORT' | 'SANCTION' | 'COURSE' | 'COMMENT' | 'USER_ACCOUNT';
 
+export interface ModerationUserRefDto {
+  id: string;
+  email?: string | null;
+  displayName?: string | null;
+  avatarUrl?: string | null;
+}
+
 export interface ReportEvidenceDto {
   id: string;
-  kind: EvidenceKind;
-  content: string;
+  kind: EvidenceKind | string;
+  content?: string | null;
+  uploadKey?: string | null;
+  url?: string | null;
 }
 
 export interface ReportDto {
   id: string;
-  reportNumber: string;
-  source: ReportSource;
-  targetType: ReportTargetType;
+  reportNumber?: string;
+  source: ReportSource | 'AI' | 'AI_FINDING' | string;
+  reporter?: ModerationUserRefDto | null;
+  targetType: ReportTargetType | string;
   targetId: string;
-  reason: string;
+  targetCourseId?: string;
+  targetOwner?: ModerationUserRefDto | null;
+  reasonCode?: string;
+  reason?: string;
   description?: string | null;
-  status: ReportStatus;
+  targetSnapshot?: string | null;
+  status: ReportStatus | 'ACCEPTED' | 'REJECTED' | string;
   reporterUserId?: string | null;
   reporterName?: string | null;
   reporterEmail?: string | null;
+  resolutionReason?: string | null;
   resolutionNote?: string | null;
   resolverUserId?: string | null;
   resolvedAt?: string | null;
   createdAt: string;
-  evidences: ReportEvidenceDto[];
+  evidence?: ReportEvidenceDto[];
+  evidences?: ReportEvidenceDto[];
+  aiScore?: number | null;
 }
 
 export interface ReportTargetContentDto {
@@ -62,43 +79,73 @@ export interface ReportTargetContentDto {
 export interface SanctionDto {
   id: string;
   reportId?: string | null;
-  type: SanctionType;
-  targetType: SanctionTargetType;
+  type: SanctionType | string;
+  sanctionType?: SanctionType | string;
+  targetType: SanctionTargetType | string;
   targetId: string;
+  subjectUserId?: string | null;
   reason: string;
   durationHours?: number | null;
   expiresAt?: string | null;
   status: SanctionStatus;
+  isActive?: boolean;
   appliedByUserId: string;
   appliedAt: string;
   liftedAt?: string | null;
   liftedByUserId?: string | null;
   liftReason?: string | null;
-  liftKind?: LiftKind | null;
+  liftKind?: LiftKind | string | null;
 }
 
 export interface AuditLogDto {
   id: string;
   occurredAt: string;
-  actorType: AuditActorType;
+  actorType: AuditActorType | string;
   actorUserId?: string | null;
   actorName?: string | null;
-  action: AuditAction;
-  objectType: AuditObjectType;
+  action: AuditAction | string;
+  objectType: AuditObjectType | string;
   objectId: string;
+  objectLabel?: string | null;
   ipAddress?: string | null;
+  reason?: string | null;
   note?: string | null;
+  details?: string | null;
   metadata?: Record<string, unknown> | null;
+  reportId?: string | null;
+  sanctionId?: string | null;
 }
 
 export interface ModerationDashboardDto {
-  pendingReportsCount: number;
+  pendingReportsCount?: number;
+  pendingReports?: number;
   pendingAiFlagsCount?: number;
-  pendingCourseReviewsCount: number;
-  activeSanctionsCount: number;
-  lockedUsersCount: number;
-  hiddenCoursesCount: number;
-  recentAuditLogs: AuditLogDto[];
+  pendingCourseReviewsCount?: number;
+  pendingCourseReviews?: number;
+  activeSanctionsCount?: number;
+  lockedUsersCount?: number;
+  lockedUsers?: Array<{
+    id?: string;
+    targetId?: string;
+    subjectUserId?: string;
+    email?: string | null;
+    displayName?: string | null;
+    type?: string;
+    reason?: string | null;
+    appliedAt?: string | null;
+    expiresAt?: string | null;
+  }>;
+  hiddenCoursesCount?: number;
+  hiddenCourses?: Array<{
+    id?: string;
+    targetId?: string;
+    subjectUserId?: string;
+    type?: string;
+    reason?: string;
+    appliedAt?: string;
+    expiresAt?: string | null;
+  }>;
+  recentAuditLogs?: AuditLogDto[];
 }
 
 export interface CourseReviewQueueItemDto {
@@ -118,33 +165,39 @@ export interface CourseReviewQueueItemDto {
 
 export interface PagedListResponse<T> {
   items: T[];
-  totalCount: number;
-  page: number;
-  pageSize: number;
-  totalPages: number;
+  totalCount?: number;
+  page?: number;
+  pageSize?: number;
+  totalPages?: number;
+  meta?: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
 }
 
 export interface CreateReportRequest {
   targetType: ReportTargetType;
   targetId: string;
-  reason: string;
+  reasonCode: string;
   description?: string;
   evidenceUrls?: string[];
 }
 
 export interface SanctionRequestItem {
-  type: SanctionType;
-  targetType: SanctionTargetType;
+  sanctionType: SanctionType;
   targetId: string;
   reason: string;
-  durationDays?: number;
-  durationHours?: number;
+  expiresAt?: string | null;
+  confirm?: boolean;
 }
 
 export interface ResolveReportRequest {
-  resolution: 'ACCEPTED' | 'REJECTED';
-  note?: string;
+  decision: 'ACCEPTED' | 'REJECTED';
+  reason: string;
   sanctions?: SanctionRequestItem[];
+  confirmPermanentDelete?: boolean;
 }
 
 export interface DirectSanctionRequest {

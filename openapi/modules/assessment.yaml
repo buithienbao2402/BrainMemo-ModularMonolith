@@ -64,6 +64,12 @@ paths:
        responses: {'200': {description: OK, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/GradebookDto'}}, meta: {$ref: '#/components/schemas/PageMeta'}}}}}}}}
   /courses/{courseId}/assessment/components/{blockId}/scores:
     get: {tags: [Assessment], operationId: getComponentScores, summary: Bảng điểm theo bài (FR-AST-06), parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/BlockId'}], responses: {'200': {description: OK, content: {application/json: {schema: {type: array, items: {type: object, properties: {learner: {$ref: '#/components/schemas/UserRef'}, attempts: {type: array, items: {type: object}}, highest: {type: number, nullable: true}, latest: {type: number, nullable: true}, average: {type: number, nullable: true}, final: {type: number, nullable: true}}}}}}}}}
+  /courses/{courseId}/assessment/components/{blockId}/students/{userId}/score:
+    put:
+      {tags: [Assessment], operationId: setManualComponentScore, summary: Nhập điểm thủ công cho học viên ở một bài đánh giá,
+       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/BlockId'}, {$ref: '#/components/parameters/UserId'}],
+       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [score], properties: {score: {type: number, minimum: 0}, feedback: {type: string, nullable: true}}}}}},
+       responses: {'204': {description: OK}}}
   /courses/{courseId}/assessment/stats:
     get: {tags: [Assessment], operationId: getAssessmentStats, summary: 'Thống kê Chủ khóa (FR-AST-16)', parameters: [{$ref: '#/components/parameters/CourseId'}], responses: {'200': {description: OK, content: {application/json: {schema: {type: object, properties: {scoreDistribution: {type: array, items: {type: object}}, hardestQuestions: {type: array, items: {type: object}}, cloPassRates: {type: array, items: {type: object}}, levelDistribution: {type: array, items: {type: object}}}}}}}}}
   /courses/{courseId}/assessment/export:
