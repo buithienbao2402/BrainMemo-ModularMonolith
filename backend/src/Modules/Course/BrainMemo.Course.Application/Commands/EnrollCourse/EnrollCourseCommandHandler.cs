@@ -125,8 +125,14 @@ public sealed class EnrollCourseCommandHandler(
                 }
                 else // Private course
                 {
-                    EnrollmentRequest pendingReq = new(Guid.NewGuid(), request.CourseId, request.UserId, now);
-                    await courseRepository.AddEnrollmentRequestAsync(pendingReq, ct).ConfigureAwait(false);
+                    EnrollmentRequest? pendingReq = await courseRepository
+                        .GetPendingEnrollmentRequestAsync(request.CourseId, request.UserId, ct)
+                        .ConfigureAwait(false);
+                    if (pendingReq is null)
+                    {
+                        pendingReq = new(Guid.NewGuid(), request.CourseId, request.UserId, now);
+                        await courseRepository.AddEnrollmentRequestAsync(pendingReq, ct).ConfigureAwait(false);
+                    }
 
                     enrollment.ChangeStatus(EnrollmentStatus.PendingApproval, now);
 
@@ -190,8 +196,14 @@ public sealed class EnrollCourseCommandHandler(
         }
         else // Private course
         {
-            EnrollmentRequest pendingReq = new(Guid.NewGuid(), request.CourseId, request.UserId, now);
-            await courseRepository.AddEnrollmentRequestAsync(pendingReq, ct).ConfigureAwait(false);
+            EnrollmentRequest? pendingReq = await courseRepository
+                .GetPendingEnrollmentRequestAsync(request.CourseId, request.UserId, ct)
+                .ConfigureAwait(false);
+            if (pendingReq is null)
+            {
+                pendingReq = new(Guid.NewGuid(), request.CourseId, request.UserId, now);
+                await courseRepository.AddEnrollmentRequestAsync(pendingReq, ct).ConfigureAwait(false);
+            }
 
             Enrollment newEnrollment = new(
                 Guid.NewGuid(),

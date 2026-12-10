@@ -99,3 +99,28 @@ internal sealed class EnrollmentStatusValueConverter()
         _ => Enum.TryParse<EnrollmentStatus>(str.Replace("_", string.Empty), true, out var val) ? val : EnrollmentStatus.PendingApproval
     };
 }
+
+/// <summary>
+/// Converts <see cref="EnrollmentDecision"/> to/from MySQL ENUM string matching crs_enrollment_request.decision.
+/// </summary>
+internal sealed class EnrollmentDecisionValueConverter()
+    : ValueConverter<EnrollmentDecision, string>(
+        decision => ToDbString(decision),
+        str => FromDbString(str))
+{
+    public static string ToDbString(EnrollmentDecision decision) => decision switch
+    {
+        EnrollmentDecision.Pending => "PENDING",
+        EnrollmentDecision.Accepted => "ACCEPTED",
+        EnrollmentDecision.Rejected => "REJECTED",
+        _ => "PENDING"
+    };
+
+    public static EnrollmentDecision FromDbString(string str) => str.ToUpperInvariant() switch
+    {
+        "PENDING" => EnrollmentDecision.Pending,
+        "ACCEPTED" => EnrollmentDecision.Accepted,
+        "REJECTED" => EnrollmentDecision.Rejected,
+        _ => Enum.TryParse<EnrollmentDecision>(str, true, out var val) ? val : EnrollmentDecision.Pending
+    };
+}
