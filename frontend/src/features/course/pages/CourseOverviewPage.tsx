@@ -31,7 +31,7 @@ import {
 } from '@/shared/ui';
 import {
   useCourseOverviewQuery,
-  useEnrollmentsQuery,
+  usePendingEnrollmentRequestsQuery,
   useApproveEnrollmentRequestMutation,
   useRejectEnrollmentRequestMutation,
   type EnrollmentRequestItem,
@@ -53,10 +53,8 @@ export function CourseOverviewPage() {
 
   const { data, isLoading, isError, error, refetch } = useCourseOverviewQuery(courseId, timeRange);
   const { data: gradingQueue = [] } = useGradingQueue(courseId);
-  const { data: pendingEnrollmentsData, refetch: refetchPendingEnrollments } = useEnrollmentsQuery(
-    courseId,
-    { status: 'PENDING_APPROVAL' }
-  );
+  const { data: pendingEnrollmentsData, refetch: refetchPendingEnrollments } =
+    usePendingEnrollmentRequestsQuery(courseId);
   const { data: courseReportsData = [] } = useCourseReports(courseId);
   const { mutateAsync: approveRequest } = useApproveEnrollmentRequestMutation(courseId);
   const { mutateAsync: rejectRequest } = useRejectEnrollmentRequestMutation(courseId);
@@ -91,7 +89,7 @@ export function CourseOverviewPage() {
       const userObj = item.user as { displayName?: string; email?: string } | undefined;
       const name = userObj?.displayName || userObj?.email || 'Học viên';
       return {
-        id: (item as any).requestId || item.id || '',
+        id: item.id || '',
         studentName: name,
         studentInitials:
           name
@@ -101,8 +99,8 @@ export function CourseOverviewPage() {
             .map((w: string) => w[0]?.toUpperCase() ?? '')
             .join('') || 'HV',
         studentRoleOrSchool: userObj?.email || 'Yêu cầu tham gia khóa học',
-        timeAgo: item.statusChangedAt
-          ? new Date(item.statusChangedAt).toLocaleDateString('vi-VN')
+        timeAgo: item.requestedAt
+          ? new Date(item.requestedAt).toLocaleDateString('vi-VN')
           : 'Vừa gửi',
       };
     }

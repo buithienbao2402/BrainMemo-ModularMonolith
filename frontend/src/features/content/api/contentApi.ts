@@ -476,17 +476,22 @@ export function useSetChapterAccessMutation(courseId: string, chapterId: string)
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (body: { accessMode: 'PUBLIC' | 'PROTECTED'; passcode?: string }): Promise<void> => {
+    mutationFn: async (body: { chapterId?: string; accessMode: 'PUBLIC' | 'PROTECTED'; passcode?: string }): Promise<void> => {
+      const targetChapterId = body.chapterId || chapterId;
       return unwrapApi(
         apiClient.PUT('/courses/{courseId}/chapters/{chapterId}/access', {
-          params: { path: { courseId, chapterId } },
-          body,
+          params: { path: { courseId, chapterId: targetChapterId } },
+          body: {
+            accessMode: body.accessMode,
+            passcode: body.passcode,
+          },
         })
       );
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.content.chapterAccess(courseId, chapterId) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.content.chapterDraft(courseId, chapterId) });
+    onSuccess: (_, variables) => {
+      const targetChapterId = variables.chapterId || chapterId;
+      queryClient.invalidateQueries({ queryKey: queryKeys.content.chapterAccess(courseId, targetChapterId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.content.chapterDraft(courseId, targetChapterId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.content.chapters(courseId) });
     },
   });

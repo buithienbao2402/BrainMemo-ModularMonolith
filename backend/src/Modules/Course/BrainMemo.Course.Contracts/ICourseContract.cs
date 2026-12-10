@@ -27,4 +27,6 @@ public interface ICourseContract
     Result<int> CountPendingCourseReviews() => Result.Success(0);
     Result<HashSet<Guid>> GetNominatedCourseIds(Guid userId, IReadOnlyList<Guid> courseIds) =>
         Result.Success(new HashSet<Guid>());
+    Task<IReadOnlyDictionary<Guid, string>> GetChapterAccessModesAsync(Guid courseId, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, string>>(new Dictionary<Guid, string>());
 }
