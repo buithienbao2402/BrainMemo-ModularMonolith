@@ -181,7 +181,9 @@ export function createManagedApiClient(
   const managedFetch = async (input: Request): Promise<Response> => {
     const canRetry401 = shouldAttemptAutoRefresh(input.url);
     const retryBaseline = canRetry401 ? input.clone() : null;
-    const firstRequest = applyAuthHeader(input, getAccessToken());
+    const tokenBeforeRequest = getAccessToken();
+    const hadAccessToken = Boolean(tokenBeforeRequest);
+    const firstRequest = applyAuthHeader(input, tokenBeforeRequest);
 
     let response: Response;
     try {
@@ -200,21 +202,27 @@ export function createManagedApiClient(
           const retryResponse = await rawFetch(retriedRequest);
           if (retryResponse.status === 401) {
             clearAccessToken();
-            callbacks.onSessionExpired?.();
+            if (hadAccessToken) {
+              callbacks.onSessionExpired?.();
+            }
             return retryResponse;
           }
           await dispatchFailureCallbacks(retryResponse);
           return retryResponse;
         }
         clearAccessToken();
-        callbacks.onSessionExpired?.();
+        if (hadAccessToken) {
+          callbacks.onSessionExpired?.();
+        }
         return response;
       } catch (err) {
         if (err instanceof ApiProblemError && err.isNetworkError) {
           throw err;
         }
         clearAccessToken();
-        callbacks.onSessionExpired?.();
+        if (hadAccessToken) {
+          callbacks.onSessionExpired?.();
+        }
         return response;
       }
     }
