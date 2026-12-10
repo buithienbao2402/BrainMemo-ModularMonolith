@@ -43,6 +43,7 @@ public sealed class ModerationModule : IModule
         services.AddScoped<IIntegrationEventHandler<AccountLocked>, AccountLockedEventHandler>();
         services.AddScoped<IIntegrationEventHandler<AccountUnlocked>, AccountUnlockedEventHandler>();
         services.AddScoped<IIntegrationEventHandler<AdminRoleChanged>, AdminRoleChangedEventHandler>();
+        services.AddHostedService<AuditLogSchemaSyncWorker>();
         services.AddHostedService<RestoreExpiredHiddenCoursesWorker>();
     }
 }

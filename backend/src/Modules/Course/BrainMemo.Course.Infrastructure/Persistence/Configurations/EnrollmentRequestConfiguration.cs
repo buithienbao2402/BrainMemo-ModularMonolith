@@ -1,5 +1,5 @@
 using BrainMemo.Course.Domain.Entities;
-using BrainMemo.Course.Domain.Enums;
+using BrainMemo.Course.Infrastructure.Persistence.Converters;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -26,7 +26,7 @@ public sealed class EnrollmentRequestConfiguration : IEntityTypeConfiguration<En
 
         builder.Property(r => r.Decision)
             .HasColumnName("decision")
-            .HasConversion<string>()
+            .HasConversion<EnrollmentDecisionValueConverter>()
             .HasMaxLength(20)
             .IsRequired();
 
