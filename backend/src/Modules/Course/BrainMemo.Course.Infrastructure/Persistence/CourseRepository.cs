@@ -70,6 +70,32 @@ public sealed class CourseRepository(CourseDbContext dbContext) : ICourseReposit
             .ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, Guid>> ListPendingEnrollmentRequestIdsAsync(
+        Guid courseId,
+        IReadOnlyCollection<Guid> userIds,
+        CancellationToken ct = default)
+    {
+        if (userIds.Count == 0)
+        {
+            return new Dictionary<Guid, Guid>();
+        }
+
+        List<EnrollmentRequest> pending = await dbContext.EnrollmentRequests
+            .AsNoTracking()
+            .Where(r => r.CourseId == courseId && r.Decision == EnrollmentDecision.Pending && userIds.Contains(r.UserId))
+            .OrderByDescending(r => r.RequestedAt)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        Dictionary<Guid, Guid> map = [];
+        foreach (EnrollmentRequest req in pending)
+        {
+            map.TryAdd(req.UserId, req.Id);
+        }
+
+        return map;
+    }
+
     public async Task<EnrollmentRequest?> GetEnrollmentRequestByIdAsync(Guid requestId, CancellationToken ct = default)
     {
         return await dbContext.EnrollmentRequests

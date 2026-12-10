@@ -66,6 +66,16 @@ public sealed class ListEnrollmentsQueryHandler(
             }
         }
 
+        List<Guid> pendingUserIds = pagedEnrollments.Items
+            .Where(e => e.Status == EnrollmentStatus.PendingApproval)
+            .Select(e => e.UserId)
+            .Distinct()
+            .ToList();
+
+        IReadOnlyDictionary<Guid, Guid> pendingRequestMap = pendingUserIds.Count > 0
+            ? await courseRepository.ListPendingEnrollmentRequestIdsAsync(request.CourseId, pendingUserIds, ct).ConfigureAwait(false)
+            : new Dictionary<Guid, Guid>();
+
         List<EnrollmentDto> dtos = pagedEnrollments.Items.Select(e =>
         {
             displayMap.TryGetValue(e.UserId, out DisplayInfoDto? u);
@@ -73,12 +83,16 @@ public sealed class ListEnrollmentsQueryHandler(
                 ? new UserRefDto(u.UserId, u.DisplayName, u.AvatarUrl)
                 : new UserRefDto(e.UserId, "Người dùng");
 
+            Guid? requestId = e.Status == EnrollmentStatus.PendingApproval && pendingRequestMap.TryGetValue(e.UserId, out Guid reqId)
+                ? reqId
+                : null;
+
             return new EnrollmentDto(
                 e.Id,
                 e.CourseId,
                 userRef,
                 e.Status.ToStatusString(),
-                null,
+                requestId,
                 e.StatusChangedAt);
         }).ToList();
 

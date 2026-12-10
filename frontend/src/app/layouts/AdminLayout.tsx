@@ -3,6 +3,7 @@ import {
   Flag,
   GraduationCap,
   LayoutGrid,
+  Megaphone,
   Menu,
   ScrollText,
   Server,
@@ -19,7 +20,6 @@ import { useAuth } from '@/shared/hooks';
 import { cn } from '@/shared/lib/utils';
 import { Button } from '@/shared/ui';
 import { BrandLogo } from './BrandLogo';
-import { NotificationBellLink } from './NotificationBellLink';
 
 interface AdminNavItem {
   to: string;
@@ -35,6 +35,7 @@ const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { to: '/admin/reports', label: 'Hàng đợi báo cáo', labelKey: 'admin.nav.reportsQueue', icon: Flag, end: false },
   { to: '/admin/users', label: 'Quản lý tài khoản', labelKey: 'admin.nav.users', icon: UserCog, end: true },
   { to: '/admin/courses', label: 'Quản lý khóa học', labelKey: 'admin.nav.courses', icon: GraduationCap, end: true },
+  { to: '/admin/announcements', label: 'Thông báo hệ thống', labelKey: 'admin.nav.announcements', icon: Megaphone, end: true },
   { to: '/admin/audit-logs', label: 'Nhật ký hệ thống', labelKey: 'admin.nav.auditLogs', icon: ScrollText, end: true },
 ];
 
@@ -126,7 +127,7 @@ function AdminSidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 export function AdminLayout() {
-  const { user, profile, unreadCount } = useAuth();
+  const { user, profile } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
 
   const adminName = profile?.displayName?.trim() || user?.email || 'Quản trị viên';
@@ -194,12 +195,6 @@ export function AdminLayout() {
           </div>
 
           <div className="flex items-center gap-5">
-            <NotificationBellLink
-              unreadCount={unreadCount}
-              className="border border-zinc-500/90 bg-[#1d1d26] text-zinc-100 hover:border-zinc-300 hover:bg-[#272734] hover:text-white focus-visible:ring-offset-[#141419] forced-colors:border-[ButtonText] forced-colors:text-[ButtonText]"
-              badgeClassName="ring-[#141419]"
-            />
-            
             {/* Admin Profile Widget */}
             <div className="flex items-center gap-3 pl-2">
               <div className="text-right hidden sm:block">

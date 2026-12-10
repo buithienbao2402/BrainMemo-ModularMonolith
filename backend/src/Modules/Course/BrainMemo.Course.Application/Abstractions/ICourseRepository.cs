@@ -17,6 +17,8 @@ public interface ICourseRepository
     Task AddEnrollmentAsync(Enrollment enrollment, CancellationToken ct = default);
     Task RemoveEnrollmentAsync(Enrollment enrollment, CancellationToken ct = default);
     Task<EnrollmentRequest?> GetPendingEnrollmentRequestAsync(Guid courseId, Guid userId, CancellationToken ct = default);
+    Task<IReadOnlyDictionary<Guid, Guid>> ListPendingEnrollmentRequestIdsAsync(Guid courseId, IReadOnlyCollection<Guid> userIds, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, Guid>>(new Dictionary<Guid, Guid>());
     Task<EnrollmentRequest?> GetEnrollmentRequestByIdAsync(Guid requestId, CancellationToken ct = default);
     Task AddEnrollmentRequestAsync(EnrollmentRequest request, CancellationToken ct = default);
     Task<PagedResult<Enrollment>> ListEnrollmentsPagedAsync(Guid courseId, Domain.Enums.EnrollmentStatus? status, int page, int pageSize, CancellationToken ct = default);
