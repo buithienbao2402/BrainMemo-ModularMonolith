@@ -233,7 +233,7 @@ export function CourseDetailPage() {
   const { data: overviewData, refetch: refetchOverview } = useCourseOverviewQuery(
     courseId || '',
     'ALL_TIME',
-    { enabled: isAuthReady }
+    { enabled: Boolean(isAuthReady && currentUser) }
   );
 
   const lastAuthUserIdRef = useRef<string | null | undefined>(undefined);

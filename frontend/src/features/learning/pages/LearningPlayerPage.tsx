@@ -83,10 +83,10 @@ export function LearningPlayerPage() {
   });
 
   const { data: progress, refetch: refetchProgress } = useCourseProgressQuery(courseId, {
-    enabled: Boolean(courseId),
+    enabled: Boolean(courseId && user),
   });
 
-  const { data: bookmarks = [] } = useMyBookmarksQuery();
+  const { data: bookmarks = [] } = useMyBookmarksQuery(Boolean(user));
   const isBookmarked = bookmarks.some(
     (b) => b.courseId === courseId && b.chapterId === activeChapterId
   );
