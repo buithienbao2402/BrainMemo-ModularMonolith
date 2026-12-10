@@ -36,6 +36,7 @@ export function AdminCoursesPage() {
   const [accessFilter, setAccessFilter] = React.useState<'ALL' | 'PUBLIC' | 'PRIVATE'>('ALL');
   const [rejectTargetId, setRejectTargetId] = React.useState<string | null>(null);
   const [rejectReason, setRejectReason] = React.useState('');
+  const [unpublishedIds, setUnpublishedIds] = React.useState<string[]>([]);
 
   const { data: reviewQueueData, isLoading: isQueueLoading } = useAdminCourseReviewQueue({
     page: 1,
@@ -67,7 +68,7 @@ export function AdminCoursesPage() {
     }
 
     for (const c of discoveryData?.items ?? []) {
-      if (!c.id) continue;
+      if (!c.id || unpublishedIds.includes(c.id)) continue;
       const existing = map.get(c.id);
       if (existing) {
         existing.learnerCount = c.learnerCount ?? existing.learnerCount;
@@ -86,8 +87,8 @@ export function AdminCoursesPage() {
       }
     }
 
-    return Array.from(map.values());
-  }, [reviewQueueData, discoveryData]);
+    return Array.from(map.values()).filter((c) => !unpublishedIds.includes(c.id));
+  }, [reviewQueueData, discoveryData, unpublishedIds]);
 
   const filteredCourses = React.useMemo(() => {
     return coursesList.filter((c) => {
@@ -117,6 +118,7 @@ export function AdminCoursesPage() {
   const handleUnpublish = async (courseId: string) => {
     try {
       await unpublishMutation.mutateAsync(courseId);
+      setUnpublishedIds((prev) => (prev.includes(courseId) ? prev : [...prev, courseId]));
       pushToast({ title: 'Đã gỡ xuất bản khóa học', tone: 'default' });
     } catch {
       pushToast({ title: 'Không thể gỡ xuất bản khóa học', tone: 'error' });

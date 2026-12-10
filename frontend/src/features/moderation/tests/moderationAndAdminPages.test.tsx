@@ -225,7 +225,7 @@ describe('S10 Moderation & Admin Portal (SCR-MOD-01..06 + SCR-ADM-01, 02)', () =
       renderAppAt('/admin/announcements');
 
       await waitFor(() => {
-        expect(screen.getByText(/Phát thông báo toàn hệ thống/i)).toBeInTheDocument();
+        expect(screen.getByText(/Thông báo toàn hệ thống/i)).toBeInTheDocument();
       });
 
       expect(screen.getByPlaceholderText(/Bảo trì nâng cấp hệ thống máy chủ/i)).toBeInTheDocument();
