@@ -150,6 +150,15 @@ public sealed class CourseRepository(CourseDbContext dbContext) : ICourseReposit
             .ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<ChapterAccess>> ListChapterAccessesByCourseIdAsync(Guid courseId, CancellationToken ct = default)
+    {
+        return await dbContext.ChapterAccesses
+            .AsNoTracking()
+            .Where(a => a.CourseId == courseId)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+    }
+
     public async Task AddChapterAccessAsync(ChapterAccess access, CancellationToken ct = default)
     {
         await dbContext.ChapterAccesses.AddAsync(access, ct).ConfigureAwait(false);

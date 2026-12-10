@@ -38,6 +38,7 @@ public sealed class ChapterPublishedEventHandler : IIntegrationEventHandler<Chap
             }
         }
 
+        entry.LastUpdatedAt = @event.OccurredAt;
         entry.SyncedAt = DateTimeOffset.UtcNow;
         await _entryRepository.UpsertAsync(entry, ct);
 

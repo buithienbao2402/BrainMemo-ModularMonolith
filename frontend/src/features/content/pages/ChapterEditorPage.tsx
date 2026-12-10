@@ -1099,6 +1099,7 @@ export function ChapterEditorPage() {
         // 3. Cập nhật access mode nếu được thiết lập
         if (created.id && accessMode === 'PROTECTED') {
           await setChapterAccess({
+            chapterId: created.id,
             accessMode: 'PROTECTED',
             passcode: passcode || undefined,
           });

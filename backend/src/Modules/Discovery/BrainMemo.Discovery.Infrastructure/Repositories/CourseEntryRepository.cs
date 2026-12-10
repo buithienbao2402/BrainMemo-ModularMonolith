@@ -197,13 +197,15 @@ public sealed class CourseEntryRepository : ICourseEntryRepository
         // 6 Tiêu chí sắp xếp theo FR-DSC-09:
         IEnumerable<CourseEntry> sorted = sort?.ToUpperInvariant() switch
         {
-            "NEWEST_LAUNCH" => candidates.OrderByDescending(e => e.FirstPublishedAt.HasValue)
-                .ThenByDescending(e => e.FirstPublishedAt),
-            "MOST_REVIEWED" => candidates.OrderByDescending(e => e.ReviewCount),
-            "MOST_NOMINATED" => candidates.OrderByDescending(e => e.NominationCount),
-            "MOST_LEARNERS" => candidates.OrderByDescending(e => e.LearnerCount),
-            "MOST_COMMENTED" => candidates.OrderByDescending(e => e.CommentCount),
-            _ => candidates.OrderByDescending(e => e.LastUpdatedAt), // RECENTLY_UPDATED (mặc định)
+            "NEWEST_LAUNCH" => candidates
+                .OrderByDescending(e => e.FirstPublishedAt ?? e.LastUpdatedAt)
+                .ThenByDescending(e => e.LastUpdatedAt)
+                .ThenByDescending(e => e.CourseId),
+            "MOST_REVIEWED" => candidates.OrderByDescending(e => e.ReviewCount).ThenByDescending(e => e.LastUpdatedAt),
+            "MOST_NOMINATED" => candidates.OrderByDescending(e => e.NominationCount).ThenByDescending(e => e.LastUpdatedAt),
+            "MOST_LEARNERS" => candidates.OrderByDescending(e => e.LearnerCount).ThenByDescending(e => e.LastUpdatedAt),
+            "MOST_COMMENTED" => candidates.OrderByDescending(e => e.CommentCount).ThenByDescending(e => e.LastUpdatedAt),
+            _ => candidates.OrderByDescending(e => e.LastUpdatedAt).ThenByDescending(e => e.CourseId), // RECENTLY_UPDATED (mặc định)
         };
 
         List<CourseEntry> items = sorted

@@ -38,6 +38,10 @@ public sealed class ListChaptersQueryHandler(
             includeDrafts: isOwner,
             cancellationToken);
 
+        IReadOnlyDictionary<Guid, string> accessModes = await courseContract
+            .GetChapterAccessModesAsync(request.CourseId, cancellationToken)
+            .ConfigureAwait(false);
+
         var dtos = chapters
             .OrderBy(c => c.Position)
             .Select(c => new ChapterSummaryDto(
@@ -46,7 +50,7 @@ public sealed class ListChaptersQueryHandler(
                 c.Title,
                 c.Description,
                 c.Status.ToString().ToUpperInvariant(),
-                "PUBLIC",
+                accessModes.TryGetValue(c.Id, out string? mode) ? mode : "PUBLIC",
                 c.HasUnpublishedChanges))
             .ToList();
 

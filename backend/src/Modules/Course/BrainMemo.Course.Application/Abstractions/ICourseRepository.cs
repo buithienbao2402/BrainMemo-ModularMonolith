@@ -23,6 +23,8 @@ public interface ICourseRepository
     Task<IReadOnlyList<Enrollment>> ListUserInvitationsAsync(Guid userId, CancellationToken ct = default);
     Task<PagedResult<EnrollmentRequest>> ListEnrollmentRequestsPagedAsync(Guid courseId, EnrollmentDecision? decision, int page, int pageSize, CancellationToken ct = default);
     Task<ChapterAccess?> GetChapterAccessAsync(Guid chapterId, CancellationToken ct = default);
+    Task<IReadOnlyList<ChapterAccess>> ListChapterAccessesByCourseIdAsync(Guid courseId, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<ChapterAccess>>([]);
     Task AddChapterAccessAsync(ChapterAccess access, CancellationToken ct = default);
     Task RemoveChapterAccessAsync(ChapterAccess access, CancellationToken ct = default);
     Task<ChapterUnlock?> GetChapterUnlockAsync(Guid chapterId, Guid userId, CancellationToken ct = default);

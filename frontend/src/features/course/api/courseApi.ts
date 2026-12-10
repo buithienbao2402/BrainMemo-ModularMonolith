@@ -437,26 +437,26 @@ export function useCourseOverviewQuery(
         if ((overview?.pendingRequests?.length ?? 0) === 0) {
           try {
             const pendingRes = await unwrapApi(
-              apiClient.GET('/courses/{courseId}/enrollments', {
+              (apiClient as any).GET('/courses/{courseId}/enrollment-requests', {
                 params: {
                   path: { courseId },
-                  query: { status: 'PENDING_APPROVAL', page: 1, pageSize: 10 },
+                  query: { decision: 'PENDING', page: 1, pageSize: 10 },
                 },
               })
             ) as any;
             if (pendingRes?.items?.length) {
               overview.pendingRequests = pendingRes.items.map((item: any) => ({
-                id: item.requestId || item.id,
-                studentName: item.user?.displayName || 'Học viên',
+                id: item.id,
+                studentName: item.user?.displayName || item.user?.email || 'Học viên',
                 studentEmail: item.user?.email || '',
-                studentInitials: (item.user?.displayName || 'H').slice(0, 2).toUpperCase(),
-                requestedAt: item.statusChangedAt
-                  ? new Date(item.statusChangedAt).toLocaleDateString('vi-VN')
+                studentInitials: (item.user?.displayName || item.user?.email || 'HV').slice(0, 2).toUpperCase(),
+                requestedAt: item.requestedAt
+                  ? new Date(item.requestedAt).toLocaleDateString('vi-VN')
                   : '',
               }));
             }
           } catch {
-            // Ignore if enrollments not accessible
+            // Ignore if enrollment requests not accessible
           }
         }
 
@@ -581,6 +581,32 @@ export function useCourseOverviewQuery(
 }
 
 /**
+ * List pending enrollment requests for a course owner (FR-CRS-13).
+ */
+export function usePendingEnrollmentRequestsQuery(courseId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['courses', courseId, 'enrollment-requests', 'PENDING'],
+    queryFn: async (): Promise<{
+      items?: Array<{
+        id: string;
+        user?: { displayName?: string; email?: string | null };
+        requestedAt?: string;
+      }>;
+    }> => {
+      return unwrapApi(
+        (apiClient as any).GET('/courses/{courseId}/enrollment-requests', {
+          params: {
+            path: { courseId },
+            query: { decision: 'PENDING', page: 1, pageSize: 20 },
+          },
+        })
+      );
+    },
+    enabled: enabled && Boolean(courseId),
+  });
+}
+
+/**
  * Approve student enrollment request.
  */
 export function useApproveEnrollmentRequestMutation(courseId: string) {
@@ -600,6 +626,7 @@ export function useApproveEnrollmentRequestMutation(courseId: string) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.courses.overview(courseId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.courses.students(courseId) });
+      queryClient.invalidateQueries({ queryKey: ['courses', courseId, 'enrollment-requests'] });
     },
   });
 }
@@ -624,6 +651,7 @@ export function useRejectEnrollmentRequestMutation(courseId: string) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.courses.overview(courseId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.courses.students(courseId) });
+      queryClient.invalidateQueries({ queryKey: ['courses', courseId, 'enrollment-requests'] });
     },
   });
 }

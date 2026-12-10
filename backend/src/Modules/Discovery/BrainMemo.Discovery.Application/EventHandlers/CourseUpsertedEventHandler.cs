@@ -98,6 +98,7 @@ public sealed class CourseUpsertedEventHandler : IIntegrationEventHandler<Course
         entry.TagList = @event.Tags ?? existing?.TagList;
         entry.CoverStorageKey = @event.CoverStorageKey ?? existing?.CoverStorageKey;
         entry.SourceRevision = @event.Revision;
+        entry.FirstPublishedAt = existing?.FirstPublishedAt ?? @event.OccurredAt;
         entry.LastUpdatedAt = @event.OccurredAt;
         entry.SyncedAt = DateTimeOffset.UtcNow;
 

@@ -37,6 +37,17 @@ public sealed class CourseContractService(
         return Result.Success(access);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, string>> GetChapterAccessModesAsync(Guid courseId, CancellationToken ct = default)
+    {
+        IReadOnlyList<ChapterAccess> accesses = await courseRepository
+            .ListChapterAccessesByCourseIdAsync(courseId, ct)
+            .ConfigureAwait(false);
+
+        return accesses.ToDictionary(
+            a => a.ChapterId,
+            a => a.AccessMode == BrainMemo.Course.Domain.Enums.ChapterAccessMode.Protected ? "PROTECTED" : "PUBLIC");
+    }
+
     public Result<ChapterAccessResult> CheckChapterAccess(Guid courseId, Guid chapterId, Guid? viewerUserId)
     {
         Result<CourseAccessDto> courseAccessResult = GetCourseAccess(courseId, viewerUserId);
