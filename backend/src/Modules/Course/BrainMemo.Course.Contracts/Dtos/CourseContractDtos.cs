@@ -2,7 +2,7 @@ using BrainMemo.Course.Contracts.Enums;
 
 namespace BrainMemo.Course.Contracts.Dtos;
 
-public sealed record UserRefDto(Guid Id, string DisplayName, string? AvatarUrl = null);
+public sealed record UserRefDto(Guid Id, string DisplayName, string? AvatarUrl = null, string? Email = null);
 
 public sealed record CourseAccessDto(
     bool Exists,

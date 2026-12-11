@@ -38,6 +38,12 @@ export function RouterRootShell() {
   const handledExpiredVersionRef = React.useRef(0);
 
   React.useEffect(() => {
+    if (typeof window !== 'undefined' && !location.hash) {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    }
+  }, [location.pathname, location.hash]);
+
+  React.useEffect(() => {
     if (lockedAccount && location.pathname !== '/locked') {
       if (!PUBLIC_AUTH_PATHS.has(location.pathname) && typeof window !== 'undefined') {
         try {

@@ -4,6 +4,7 @@ using BrainMemo.Course.Application.Common;
 using BrainMemo.Course.Contracts.Dtos;
 using BrainMemo.Course.Domain.Entities;
 using BrainMemo.Course.Domain.Enums;
+using BrainMemo.Identity.Contracts;
 using BrainMemo.Profile.Contracts;
 using BrainMemo.Profile.Contracts.Dtos;
 using BrainMemo.SharedKernel.Pagination;
@@ -14,7 +15,8 @@ namespace BrainMemo.Course.Application.Queries.ListEnrollments;
 
 public sealed class ListEnrollmentsQueryHandler(
     ICourseRepository courseRepository,
-    IProfileContract? profileContract = null) : IQueryHandler<ListEnrollmentsQuery, PagedResult<EnrollmentDto>>
+    IProfileContract? profileContract = null,
+    IIdentityContract? identityContract = null) : IQueryHandler<ListEnrollmentsQuery, PagedResult<EnrollmentDto>>
 {
     public async Task<Result<PagedResult<EnrollmentDto>>> Handle(ListEnrollmentsQuery request, CancellationToken ct)
     {
@@ -56,6 +58,7 @@ public sealed class ListEnrollmentsQueryHandler(
 
         List<Guid> userIds = pagedEnrollments.Items.Select(e => e.UserId).Distinct().ToList();
         Dictionary<Guid, DisplayInfoDto> displayMap = [];
+        Dictionary<Guid, string> emailMap = [];
 
         if (userIds.Count > 0 && profileContract is not null)
         {
@@ -63,6 +66,15 @@ public sealed class ListEnrollmentsQueryHandler(
             if (displayResult.IsSuccess)
             {
                 displayMap = displayResult.Value.ToDictionary(u => u.UserId);
+            }
+        }
+
+        if (userIds.Count > 0 && identityContract is not null)
+        {
+            Result<IReadOnlyList<UserSummaryDto>> identityResult = await identityContract.GetUserSummary(userIds, ct).ConfigureAwait(false);
+            if (identityResult.IsSuccess)
+            {
+                emailMap = identityResult.Value.ToDictionary(u => u.Id, u => u.Email);
             }
         }
 
@@ -79,9 +91,10 @@ public sealed class ListEnrollmentsQueryHandler(
         List<EnrollmentDto> dtos = pagedEnrollments.Items.Select(e =>
         {
             displayMap.TryGetValue(e.UserId, out DisplayInfoDto? u);
+            emailMap.TryGetValue(e.UserId, out string? email);
             UserRefDto userRef = u is not null
-                ? new UserRefDto(u.UserId, u.DisplayName, u.AvatarUrl)
-                : new UserRefDto(e.UserId, "Người dùng");
+                ? new UserRefDto(u.UserId, u.DisplayName, u.AvatarUrl, email)
+                : new UserRefDto(e.UserId, "Người dùng", null, email);
 
             Guid? requestId = e.Status == EnrollmentStatus.PendingApproval && pendingRequestMap.TryGetValue(e.UserId, out Guid reqId)
                 ? reqId
