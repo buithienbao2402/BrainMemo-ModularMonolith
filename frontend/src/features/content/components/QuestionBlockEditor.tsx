@@ -543,19 +543,8 @@ export function QuestionBlockEditor({
           </div>
         </div>
 
-        {/* Right actions: Tạo bằng AI, Từ ngân hàng & Lưu vào kho */}
+        {/* Right actions: Từ ngân hàng & Lưu vào kho */}
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => onOpenAiQuestion?.()}
-            className="h-8 px-3 text-xs font-semibold border-[#ff7a1a]/40 bg-[#ff7a1a]/15 text-[#ff7a1a] hover:bg-[#ff7a1a]/25 gap-1.5"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            Tạo bằng AI
-          </Button>
-
           <Button
             type="button"
             variant="outline"

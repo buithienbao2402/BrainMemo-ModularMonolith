@@ -27,6 +27,7 @@ export interface SlashCommandItem {
   icon: ComponentType<{ className?: string }>;
   blockType: BlockType;
   initialFormat?: string; // e.g. 'H2', 'H3', 'BULLET', 'NUMBERED', 'TABLE'
+  isAiTrigger?: boolean;
 }
 
 const COMMAND_ITEMS: SlashCommandItem[] = [
@@ -149,6 +150,15 @@ const COMMAND_ITEMS: SlashCommandItem[] = [
     category: 'HỌC TẬP & TƯƠNG TÁC',
     icon: FileUp,
     blockType: 'ASSIGNMENT',
+  },
+  {
+    id: 'ai-generate',
+    title: 'Tạo bằng AI',
+    description: 'Dùng AI tạo bộ thẻ Flashcard hoặc câu hỏi trắc nghiệm',
+    category: 'HỌC TẬP & TƯƠNG TÁC',
+    icon: Sparkles,
+    blockType: 'QUESTION',
+    isAiTrigger: true,
   },
   {
     id: 'quiz',
