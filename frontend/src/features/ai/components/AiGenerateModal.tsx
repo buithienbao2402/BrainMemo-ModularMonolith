@@ -181,7 +181,7 @@ export function AiGenerateModal({
           return {
             ...t,
             status: 'COMPLETED',
-            modelName: polledJob.modelName || 'Gemini 2.0 Flash',
+            modelName: polledJob.modelName || 'Gemini 3.5 Flash-Lite',
             durationMs: polledJob.durationMs ?? 1200,
             questions,
             flashcards,
@@ -617,7 +617,7 @@ export function AiGenerateModal({
                           <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-0.5 text-[10px] font-mono text-muted-foreground">
                             <Zap className="h-3 w-3 text-amber-500 dark:text-amber-400" />
                             {((turn.durationMs ?? 1200) / 1000).toFixed(1)}s •{' '}
-                            {turn.modelName || 'Gemini 2.0 Flash'}
+                            {turn.modelName || 'Gemini 3.5 Flash-Lite'}
                           </span>
                         )}
                       </div>

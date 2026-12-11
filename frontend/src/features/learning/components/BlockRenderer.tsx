@@ -55,11 +55,17 @@ export function BlockRenderer({
 
   const handleFlipCard = () => {
     setIsCardFlipped(!isCardFlipped);
+    if (canSaveProgress) {
+      completeBlock(block.id).catch(() => {});
+    }
   };
 
   const handleNextCard = () => {
     setIsCardFlipped(false);
     setCurrentCardIndex((prev) => (prev + 1) % (flashcards.length || 1));
+    if (canSaveProgress) {
+      completeBlock(block.id).catch(() => {});
+    }
   };
 
   const handlePrevCard = () => {
@@ -95,7 +101,7 @@ export function BlockRenderer({
         matches: Object.keys(matches).length > 0 ? matches : undefined,
       });
       setAnswerResult(res);
-      if (canSaveProgress && res.isCorrect) {
+      if (canSaveProgress && res.isCorrect !== false) {
         completeBlock(block.id).catch(() => {});
       }
     } catch {

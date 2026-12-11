@@ -138,7 +138,7 @@ public sealed class AiJobBackgroundWorker(
             {
                 "OPENAI" => "GPT-4o",
                 "ANTHROPIC" => "Claude 3.5 Sonnet",
-                _ => "Gemini 2.0 Flash",
+                _ => "Gemini 3.5 Flash-Lite",
             };
 
             string systemPrompt;

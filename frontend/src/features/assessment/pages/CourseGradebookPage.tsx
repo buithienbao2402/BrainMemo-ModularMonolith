@@ -170,6 +170,132 @@ export function CourseGradebookPage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const escapeHtml = (value: unknown) =>
+    String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const handleExportExcel = () => {
+    const headerCells = [
+      'Họ và tên',
+      'Email',
+      ...componentColumns.map((col) => `${col.title} (${col.courseWeight}%)`),
+      'Tổng kết',
+      'Xếp loại',
+    ]
+      .map((h) => `<th style="background:#f97316;color:#ffffff;font-weight:bold;padding:8px;border:1px solid #d4d4d8;">${escapeHtml(h)}</th>`)
+      .join('');
+
+    const bodyRows = filteredStudents
+      .map((s) => {
+        const cols = [
+          s.displayName,
+          s.email,
+          ...componentColumns.map((_, idx) => s.componentScores[idx] ?? '--'),
+          s.total,
+          s.rank,
+        ];
+        return `<tr>${cols.map((c) => `<td style="padding:6px 8px;border:1px solid #d4d4d8;">${escapeHtml(c)}</td>`).join('')}</tr>`;
+      })
+      .join('');
+
+    const html = `\uFEFF<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+      <head><meta charset="utf-8" /></head>
+      <body>
+        <table>
+          <thead><tr>${headerCells}</tr></thead>
+          <tbody>${bodyRows}</tbody>
+        </table>
+      </body>
+    </html>`;
+
+    const blob = new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `bang_diem_${courseId}.xls`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportPdf = () => {
+    const headerCells = [
+      'Họ và tên',
+      'Email',
+      ...componentColumns.map((col) => `${col.title} (${col.courseWeight}%)`),
+      'Tổng kết',
+      'Xếp loại',
+    ]
+      .map((h) => `<th>${escapeHtml(h)}</th>`)
+      .join('');
+
+    const bodyRows = filteredStudents
+      .map((s) => {
+        const cols = [
+          s.displayName,
+          s.email,
+          ...componentColumns.map((_, idx) => s.componentScores[idx] ?? '--'),
+          s.total,
+          s.rank,
+        ];
+        return `<tr>${cols.map((c) => `<td>${escapeHtml(c)}</td>`).join('')}</tr>`;
+      })
+      .join('');
+
+    const printHtml = `<!doctype html>
+      <html lang="vi">
+        <head>
+          <meta charset="utf-8" />
+          <title>Bảng điểm khóa học - ${escapeHtml(course?.name || courseId)}</title>
+          <style>
+            body { font-family: Arial, sans-serif; padding: 24px; color: #18181b; }
+            h1 { font-size: 18px; margin: 0 0 4px; }
+            p { font-size: 12px; color: #52525b; margin: 0 0 16px; }
+            table { width: 100%; border-collapse: collapse; font-size: 12px; }
+            th, td { border: 1px solid #d4d4d8; padding: 8px; text-align: left; }
+            th { background: #f4f4f5; font-weight: 700; }
+          </style>
+        </head>
+        <body>
+          <h1>Bảng điểm khóa học: ${escapeHtml(course?.name || courseId)}</h1>
+          <p>Ngày xuất: ${new Date().toLocaleDateString('vi-VN')} • Tổng học viên: ${filteredStudents.length}</p>
+          <table>
+            <thead><tr>${headerCells}</tr></thead>
+            <tbody>${bodyRows}</tbody>
+          </table>
+        </body>
+      </html>`;
+
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentDocument || iframe.contentWindow?.document;
+    if (doc) {
+      doc.open();
+      doc.write(printHtml);
+      doc.close();
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+    }
+
+    setTimeout(() => {
+      if (iframe.parentNode) {
+        document.body.removeChild(iframe);
+      }
+    }, 1500);
   };
 
   const totalStudentsCount = allStudents.length;
@@ -263,7 +389,7 @@ export function CourseGradebookPage() {
 
           <button
             type="button"
-            onClick={handleExportCsv}
+            onClick={handleExportExcel}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-card text-xs font-semibold hover:bg-muted transition-colors text-foreground"
           >
             <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-500" />
@@ -272,7 +398,7 @@ export function CourseGradebookPage() {
 
           <Button
             type="button"
-            onClick={handleExportCsv}
+            onClick={handleExportPdf}
             className="bg-[#ff7a1a] hover:bg-[#e86f17] text-white flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold shadow-xs"
           >
             <FileText className="h-3.5 w-3.5" />
