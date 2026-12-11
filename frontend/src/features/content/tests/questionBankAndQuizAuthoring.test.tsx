@@ -252,9 +252,7 @@ describe('T-S7-FE-01: Question Bank & Quiz Authoring Suite', () => {
 
     expect(screen.getByText('01')).toBeInTheDocument();
     expect(screen.getByText('02')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /Tạo bằng AI/i }));
-    expect(handleAi).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: /Tạo bằng AI/i })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Thêm thẻ mới/i }));
     expect(handleUpdate).toHaveBeenCalledWith({
@@ -285,8 +283,7 @@ describe('T-S7-FE-01: Question Bank & Quiz Authoring Suite', () => {
       />
     );
 
-    await user.click(screen.getByRole('button', { name: /Tạo bằng AI/i }));
-    expect(handleOpenAi).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: /Tạo bằng AI/i })).not.toBeInTheDocument();
 
     const typeSelect = screen.getByRole('combobox', { name: /Loại câu hỏi/i });
 

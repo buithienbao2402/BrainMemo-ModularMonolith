@@ -854,6 +854,11 @@ export function ChapterEditorPage() {
     if (!activeTypeMenu) return;
     const targetId = activeTypeMenu.blockId;
     setActiveTypeMenu(null);
+    if (item.isAiTrigger || item.id === 'ai-generate') {
+      setAiDefaultTab('QUIZ');
+      setIsAiModalOpen(true);
+      return;
+    }
     const targetIdx = blocks.findIndex((b) => b.id === targetId);
     if (targetIdx !== -1) {
       handleAddBlockBelow(targetIdx, item.blockType);
@@ -997,6 +1002,15 @@ export function ChapterEditorPage() {
     setIsAccessPanelOpen(false);
   };
 
+  const isSavingDraftRef = useRef(false);
+  const createdChapterIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!isNewMode) {
+      createdChapterIdRef.current = null;
+    }
+  }, [isNewMode, chapterId]);
+
   // Save Draft (Chỉ lưu khi click nút "Lưu nháp")
   const handleSaveDraft = async (overrideBlockUpdates?: {
     blockId: string;
@@ -1004,6 +1018,9 @@ export function ChapterEditorPage() {
     body: string | null;
     quizConfig: QuizConfig;
   }): Promise<string | null> => {
+    if (isSavingDraftRef.current) {
+      return createdChapterIdRef.current ?? (isNewMode ? null : chapterId);
+    }
     if (!title.trim()) {
       pushToast({
         title: 'Vui lòng nhập tên chương',
@@ -1012,6 +1029,7 @@ export function ChapterEditorPage() {
       return null;
     }
 
+    isSavingDraftRef.current = true;
     try {
       // Synchronize live DOM HTML from contenteditable elements before saving
       const blockElements = document.querySelectorAll<HTMLElement>('[data-block-id]');
@@ -1038,8 +1056,10 @@ export function ChapterEditorPage() {
         : blocks;
 
       // Tự động lưu các khối câu hỏi đang soạn inline trước khi lưu bản nháp chương
+      // Nếu khối câu hỏi bị bỏ trống (saver trả về null hoặc chưa có questionId), tự động hủy bỏ khối đó thay vì báo lỗi
       const syncedBlocks: BlockDto[] = [];
       let didSyncQuestionId = false;
+      let didDropEmptyQuestions = false;
       for (const b of effectiveBlocks) {
         if (b.blockType === 'QUESTION') {
           const saver = questionSaversRef.current.get(b.id);
@@ -1057,12 +1077,18 @@ export function ChapterEditorPage() {
               syncedBlocks.push({ ...b, questionId: savedQId });
               continue;
             }
+            didDropEmptyQuestions = true;
+            continue;
+          }
+          if (!b.questionId) {
+            didDropEmptyQuestions = true;
+            continue;
           }
         }
         syncedBlocks.push(b);
       }
 
-      if (didSyncQuestionId) {
+      if (didSyncQuestionId || didDropEmptyQuestions) {
         setBlocks(syncedBlocks);
       }
 
@@ -1078,37 +1104,48 @@ export function ChapterEditorPage() {
       });
 
       if (isNewMode) {
-        // 1. Tạo chương mới
-        const created = await createChapter({
-          title: title.trim(),
-          description: '',
-        });
+        // 1. Tạo chương mới (chỉ tạo nếu chưa từng tạo trong phiên hiện tại)
+        let targetCreatedId = createdChapterIdRef.current;
+        let createdTitle = title.trim();
 
-        // 2. Nếu chèn sau một chương, reorder
-        if (afterChapterId && created.id && allChapters) {
-          const remainingIds = allChapters
-            .map((c) => c.id!)
-            .filter((id) => id !== created.id);
-          const targetIdx = remainingIds.findIndex((id) => id === afterChapterId);
-          if (targetIdx !== -1) {
-            remainingIds.splice(targetIdx + 1, 0, created.id);
-            await reorderChapters(remainingIds);
+        if (!targetCreatedId) {
+          const created = await createChapter({
+            title: title.trim(),
+            description: '',
+          });
+          targetCreatedId = created.id ?? null;
+          createdTitle = created.title || title.trim();
+
+          if (targetCreatedId) {
+            createdChapterIdRef.current = targetCreatedId;
+          }
+
+          // 2. Nếu chèn sau một chương, reorder
+          if (afterChapterId && targetCreatedId && allChapters) {
+            const remainingIds = allChapters
+              .map((c) => c.id!)
+              .filter((id) => id !== targetCreatedId);
+            const targetIdx = remainingIds.findIndex((id) => id === afterChapterId);
+            if (targetIdx !== -1) {
+              remainingIds.splice(targetIdx + 1, 0, targetCreatedId);
+              await reorderChapters(remainingIds);
+            }
           }
         }
 
         // 3. Cập nhật access mode nếu được thiết lập
-        if (created.id && accessMode === 'PROTECTED') {
+        if (targetCreatedId && accessMode === 'PROTECTED') {
           await setChapterAccess({
-            chapterId: created.id,
+            chapterId: targetCreatedId,
             accessMode: 'PROTECTED',
             passcode: passcode || undefined,
           });
         }
 
         // 4. Lưu nội dung draft vừa soạn vào chương mới (với body đã là JSON)
-        if (created.id) {
+        if (targetCreatedId) {
           await saveDraft({
-            chapterId: created.id,
+            chapterId: targetCreatedId,
             body: {
               baseVersionNo: 1,
               title: title.trim(),
@@ -1119,14 +1156,14 @@ export function ChapterEditorPage() {
 
           pushToast({
             title: 'Lưu bản nháp thành công',
-            description: `Chương "${created.title}" đã được tạo và lưu thành công.`,
+            description: `Chương "${createdTitle}" đã được tạo và lưu thành công.`,
             tone: 'success',
           });
 
           setSavedBlockIds(new Set(normalizedBlocks.map((b) => b.id)));
           setIsDirty(false);
-          navigate(`/courses/${courseId}/manage/content/${created.id}`, { replace: true });
-          return created.id;
+          navigate(`/courses/${courseId}/manage/content/${targetCreatedId}`, { replace: true });
+          return targetCreatedId;
         }
         return null;
       } else {
@@ -1192,6 +1229,8 @@ export function ChapterEditorPage() {
         });
       }
       return null;
+    } finally {
+      isSavingDraftRef.current = false;
     }
   };
 
