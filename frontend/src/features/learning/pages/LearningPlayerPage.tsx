@@ -31,6 +31,7 @@ import { ChatDrawer } from '@/features/messaging';
 import {
   useReadChapterQuery,
   useCourseProgressQuery,
+  useCompleteBlockMutation,
   useMyBookmarksQuery,
 } from '../api/learningApi';
 import { useCommentsSummaryQuery } from '../api/commentsApi';
@@ -142,6 +143,29 @@ export function LearningPlayerPage() {
 
   const currentChapterSummary = chapters.find((c) => c.id === activeChapterId);
   const canSaveProgress = chapterContent?.canSaveProgress ?? false;
+
+  const { mutateAsync: completeBlock } = useCompleteBlockMutation(courseId);
+  const autoCompletedRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!canSaveProgress || !chapterContent?.blocks?.length) return;
+    const completedSet = new Set(progress?.completedBlockIds ?? []);
+    const passiveTypes = new Set(['RICHTEXT', 'MARKDOWN', 'IMAGE', 'VIDEO', 'AUDIO', 'ATTACHMENT']);
+
+    for (const block of chapterContent.blocks) {
+      const normalized = (block.blockType || '').replace(/_/g, '').toUpperCase();
+      if (
+        passiveTypes.has(normalized) &&
+        !completedSet.has(block.id) &&
+        !autoCompletedRef.current.has(block.id)
+      ) {
+        autoCompletedRef.current.add(block.id);
+        completeBlock(block.id).catch(() => {
+          autoCompletedRef.current.delete(block.id);
+        });
+      }
+    }
+  }, [canSaveProgress, chapterContent?.blocks, progress?.completedBlockIds, completeBlock]);
 
   const handlePasscodeUnlocked = () => {
     setUnlockedChapterIds((prev) => new Set(prev).add(activeChapterId));
