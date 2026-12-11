@@ -346,6 +346,32 @@ public class AssessmentRepository : IAssessmentRepository
             .ToListAsync(ct);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, (decimal AvgRating, int ReviewCount)>> GetCourseRatingSummariesAsync(
+        IReadOnlyCollection<Guid> courseIds,
+        CancellationToken ct = default)
+    {
+        if (courseIds.Count == 0)
+        {
+            return new Dictionary<Guid, (decimal AvgRating, int ReviewCount)>();
+        }
+
+        var rows = await _db.CourseReviews
+            .AsNoTracking()
+            .Where(r => courseIds.Contains(r.CourseId))
+            .GroupBy(r => r.CourseId)
+            .Select(g => new
+            {
+                CourseId = g.Key,
+                Avg = g.Average(x => (double)x.Rating),
+                Count = g.Count(),
+            })
+            .ToListAsync(ct);
+
+        return rows.ToDictionary(
+            r => r.CourseId,
+            r => (Math.Round((decimal)r.Avg, 2), r.Count));
+    }
+
     public async Task<int> CountReviewsByCourseIdAsync(Guid courseId, CancellationToken ct = default)
     {
         return await _db.CourseReviews

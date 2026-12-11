@@ -242,4 +242,18 @@ public class AssessmentContractService : IAssessmentContract
             .ToList();
         return Result.Success<IReadOnlyList<LatestReviewSummaryDto>>(result);
     }
+
+    public Result<IReadOnlyDictionary<Guid, CourseRatingSummaryDto>> GetCourseRatingSummaries(IReadOnlyList<Guid> courseIds)
+    {
+        if (courseIds.Count == 0)
+        {
+            return Result.Success<IReadOnlyDictionary<Guid, CourseRatingSummaryDto>>(new Dictionary<Guid, CourseRatingSummaryDto>());
+        }
+
+        var summaries = _repository.GetCourseRatingSummariesAsync(courseIds).GetAwaiter().GetResult();
+        Dictionary<Guid, CourseRatingSummaryDto> result = summaries.ToDictionary(
+            kv => kv.Key,
+            kv => new CourseRatingSummaryDto(kv.Key, kv.Value.AvgRating, kv.Value.ReviewCount));
+        return Result.Success<IReadOnlyDictionary<Guid, CourseRatingSummaryDto>>(result);
+    }
 }

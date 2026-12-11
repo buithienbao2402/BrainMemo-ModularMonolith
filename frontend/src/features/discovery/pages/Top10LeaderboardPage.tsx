@@ -288,12 +288,25 @@ export function Top10LeaderboardPage() {
 
                     <div className="flex items-center justify-between sm:justify-end gap-6">
                       <div className="text-right">
-                        <span className="block text-base font-extrabold text-primary">
-                          {item.count}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {metricLabels[metric].unit}
-                        </span>
+                        {metric === 'REVIEWS' && typeof item.course.ratingAvg === 'number' && item.course.ratingAvg > 0 ? (
+                          <>
+                            <span className="block text-base font-extrabold text-amber-500">
+                              ⭐ {item.course.ratingAvg.toFixed(1)}
+                            </span>
+                            <span className="text-xs text-muted-foreground">
+                              ({item.count} đánh giá)
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="block text-base font-extrabold text-primary">
+                              {item.count}
+                            </span>
+                            <span className="text-xs text-muted-foreground">
+                              {metricLabels[metric].unit}
+                            </span>
+                          </>
+                        )}
                       </div>
 
                       <Button asChild variant="outline" size="sm" className="rounded-xl">

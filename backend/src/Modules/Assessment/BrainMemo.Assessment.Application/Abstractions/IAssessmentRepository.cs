@@ -42,6 +42,8 @@ public interface IAssessmentRepository
     Task<int> CountReviewsByCourseIdAsync(Guid courseId, CancellationToken ct = default);
     Task<IReadOnlyList<CourseReview>> GetLatestReviewsAsync(int limit, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<CourseReview>>(Array.Empty<CourseReview>());
+    Task<IReadOnlyDictionary<Guid, (decimal AvgRating, int ReviewCount)>> GetCourseRatingSummariesAsync(IReadOnlyCollection<Guid> courseIds, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, (decimal AvgRating, int ReviewCount)>>(new Dictionary<Guid, (decimal AvgRating, int ReviewCount)>());
     Task<(decimal? AvgRating, int TotalCount, Dictionary<int, int> Distribution)> GetCourseReviewStatsAsync(Guid courseId, CancellationToken ct = default);
     Task AddReviewAsync(CourseReview review, CancellationToken ct = default);
     Task DeleteReviewAsync(CourseReview review, CancellationToken ct = default);
