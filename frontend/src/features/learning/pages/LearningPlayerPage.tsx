@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -58,7 +58,8 @@ export function LearningPlayerPage() {
   const navigate = useNavigate();
 
   const { data: course, isLoading: isCourseLoading } = useCourseQuery(courseId);
-  const { user, profile, logout } = useAuth();
+  const { user, profile, logout, status: authStatus } = useAuth();
+  const isAuthReady = authStatus !== 'booting';
   const { data: allChapters = [], isLoading: isChaptersLoading } = useChaptersQuery(courseId);
 
   // Draft chapters must NOT appear on student learning player. Only PUBLISHED chapters are visible.
@@ -74,19 +75,35 @@ export function LearningPlayerPage() {
 
   const {
     data: chapterContent,
-    isLoading: isContentLoading,
+    isLoading: isRawContentLoading,
     isError: isContentError,
     error: contentError,
     refetch: refetchChapter,
   } = useReadChapterQuery(courseId, activeChapterId, {
-    enabled: Boolean(courseId && activeChapterId),
+    enabled: Boolean(isAuthReady && courseId && activeChapterId),
   });
+  const isContentLoading = !isAuthReady || isRawContentLoading;
 
   const { data: progress, refetch: refetchProgress } = useCourseProgressQuery(courseId, {
-    enabled: Boolean(courseId && user),
+    enabled: Boolean(isAuthReady && courseId && user),
   });
 
-  const { data: bookmarks = [] } = useMyBookmarksQuery(Boolean(user));
+  const { data: bookmarks = [] } = useMyBookmarksQuery(Boolean(isAuthReady && user));
+
+  const lastAuthUserIdRef = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!isAuthReady || !courseId) return;
+    const nextUserId = user?.id ?? null;
+    if (lastAuthUserIdRef.current !== undefined && lastAuthUserIdRef.current !== nextUserId) {
+      if (activeChapterId) {
+        void refetchChapter();
+      }
+      if (nextUserId) {
+        void refetchProgress();
+      }
+    }
+    lastAuthUserIdRef.current = nextUserId;
+  }, [isAuthReady, user?.id, courseId, activeChapterId, refetchChapter, refetchProgress]);
   const isBookmarked = bookmarks.some(
     (b) => b.courseId === courseId && b.chapterId === activeChapterId
   );
@@ -164,8 +181,10 @@ export function LearningPlayerPage() {
 
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-background text-foreground">
-      {/* 1. GUEST BANNER (If canSaveProgress = false) */}
-      {!canSaveProgress && !isContentLoading && <GuestBanner courseId={courseId} />}
+      {/* 1. GUEST BANNER (Only for unauthenticated guests when canSaveProgress = false) */}
+      {isAuthReady && !user && !canSaveProgress && !isContentLoading && (
+        <GuestBanner courseId={courseId} />
+      )}
 
       {/* 2. TOP LEARNING BAR - Matching Mockup */}
       <header className="h-14 border-b border-border bg-card/95 backdrop-blur-xs px-3 sm:px-6 flex items-center justify-between shrink-0 select-none z-20 gap-3">

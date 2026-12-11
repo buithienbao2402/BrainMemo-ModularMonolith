@@ -366,6 +366,18 @@ public sealed class DiscoveryService : IDiscoveryContract
         Dictionary<Guid, CourseEntry> entryMap = entries.ToDictionary(e => e.CourseId);
         var (ownerNames, coverUrls) = await ResolveCardMetadataAsync(entries, ct);
 
+        IReadOnlyDictionary<Guid, CourseRatingSummaryDto> ratingSummaries = new Dictionary<Guid, CourseRatingSummaryDto>();
+        if (_assessmentContract is not null
+            && (string.Equals(normalizedMetric, "REVIEWS", StringComparison.OrdinalIgnoreCase)
+                || entries.Any(e => e.AvgRating is null && e.ReviewCount > 0)))
+        {
+            var ratingResult = _assessmentContract.GetCourseRatingSummaries(courseIds);
+            if (ratingResult.IsSuccess)
+            {
+                ratingSummaries = ratingResult.Value;
+            }
+        }
+
         List<Top10ItemDto> results = [];
         int rank = 1;
         foreach ((Guid courseId, int count) in topFacts)
@@ -373,9 +385,17 @@ public sealed class DiscoveryService : IDiscoveryContract
             // Chỉ trả về nếu khóa học còn đủ điều kiện trong dsc_course_entry (FR-DSC-10)
             if (entryMap.TryGetValue(courseId, out CourseEntry? entry))
             {
-                int effectiveCount = string.Equals(normalizedMetric, "LEARNERS", StringComparison.OrdinalIgnoreCase)
-                    ? Math.Min(count, entry.LearnerCount)
-                    : count;
+                if (ratingSummaries.TryGetValue(courseId, out CourseRatingSummaryDto? ratingSummary))
+                {
+                    entry.AvgRating = ratingSummary.AvgRating;
+                    entry.ReviewCount = ratingSummary.ReviewCount;
+                }
+
+                int effectiveCount = string.Equals(normalizedMetric, "REVIEWS", StringComparison.OrdinalIgnoreCase) && entry.ReviewCount > 0
+                    ? entry.ReviewCount
+                    : string.Equals(normalizedMetric, "LEARNERS", StringComparison.OrdinalIgnoreCase)
+                        ? Math.Min(count, entry.LearnerCount)
+                        : count;
 
                 if (effectiveCount <= 0)
                 {

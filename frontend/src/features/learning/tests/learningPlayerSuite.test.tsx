@@ -163,7 +163,7 @@ describe('S4 Enrollment & Learning Suite (SCR-CRS-05, SCR-CRS-06, SCR-LRN-01, SC
       expect(screen.getByText(/Tiến độ hoàn thành/i)).toBeInTheDocument();
 
       // Content blocks
-      expect(screen.getByText(/Tổng quan bài học/i)).toBeInTheDocument();
+      expect(await screen.findByText(/Tổng quan bài học/i)).toBeInTheDocument();
       expect(screen.getAllByText(/Nguyên lý thiết kế/i).length).toBeGreaterThan(0);
     });
 

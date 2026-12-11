@@ -11,7 +11,14 @@ public interface IAssessmentContract
     Result<IReadOnlyList<CloStatDto>> GetCloAttainmentStats(Guid courseId);
     Result<IReadOnlyList<LatestReviewSummaryDto>> GetLatestCourseReviews(int limit) =>
         Result.Success<IReadOnlyList<LatestReviewSummaryDto>>([]);
+    Result<IReadOnlyDictionary<Guid, CourseRatingSummaryDto>> GetCourseRatingSummaries(IReadOnlyList<Guid> courseIds) =>
+        Result.Success<IReadOnlyDictionary<Guid, CourseRatingSummaryDto>>(new Dictionary<Guid, CourseRatingSummaryDto>());
 }
+
+public sealed record CourseRatingSummaryDto(
+    Guid CourseId,
+    decimal AvgRating,
+    int ReviewCount);
 
 public sealed record LatestReviewSummaryDto(
     Guid ReviewId,
