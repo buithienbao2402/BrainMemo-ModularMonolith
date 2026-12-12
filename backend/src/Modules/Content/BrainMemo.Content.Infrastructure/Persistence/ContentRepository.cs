@@ -635,6 +635,73 @@ public class ContentRepository(ContentDbContext dbContext) : IContentRepository
             || await dbContext.PublishedBlocks.AnyAsync(p => p.ResourceId == resourceId, ct);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, (int UsageCount, string FirstLocation)>> GetResourceUsageByCourseIdAsync(
+        Guid courseId,
+        CancellationToken ct = default)
+    {
+        var chapters = await dbContext.Chapters
+            .AsNoTracking()
+            .Where(c => c.CourseId == courseId && !c.IsDeleted)
+            .Select(c => new { c.Id, c.Position, c.Title })
+            .ToListAsync(ct);
+
+        if (chapters.Count == 0)
+        {
+            return new Dictionary<Guid, (int, string)>();
+        }
+
+        Dictionary<Guid, (int Position, string Label)> chapterMap = chapters.ToDictionary(
+            c => c.Id,
+            c => (c.Position, $"Chương {c.Position}: {c.Title}"));
+
+        List<Guid> chapterIds = chapters.Select(c => c.Id).ToList();
+
+        var draftUsages = await dbContext.Blocks
+            .AsNoTracking()
+            .Where(b => chapterIds.Contains(b.ChapterId) && b.ResourceId.HasValue)
+            .Select(b => new { BlockId = b.Id, ResourceId = b.ResourceId!.Value, b.ChapterId })
+            .ToListAsync(ct);
+
+        var publishedUsages = await dbContext.PublishedBlocks
+            .AsNoTracking()
+            .Where(p => chapterIds.Contains(p.ChapterId) && p.ResourceId.HasValue)
+            .Select(p => new { BlockId = p.BlockId, ResourceId = p.ResourceId!.Value, p.ChapterId })
+            .ToListAsync(ct);
+
+        Dictionary<Guid, HashSet<Guid>> blocksByResource = [];
+        Dictionary<Guid, (int Position, string Label)> firstLocationByResource = [];
+
+        foreach (var item in draftUsages.Concat(publishedUsages))
+        {
+            if (!blocksByResource.TryGetValue(item.ResourceId, out HashSet<Guid>? blockSet))
+            {
+                blockSet = [];
+                blocksByResource[item.ResourceId] = blockSet;
+            }
+            blockSet.Add(item.BlockId);
+
+            if (chapterMap.TryGetValue(item.ChapterId, out var chInfo))
+            {
+                if (!firstLocationByResource.TryGetValue(item.ResourceId, out var existing)
+                    || chInfo.Position < existing.Position)
+                {
+                    firstLocationByResource[item.ResourceId] = chInfo;
+                }
+            }
+        }
+
+        Dictionary<Guid, (int UsageCount, string FirstLocation)> result = [];
+        foreach (var kv in blocksByResource)
+        {
+            string loc = firstLocationByResource.TryGetValue(kv.Key, out var info)
+                ? info.Label
+                : "Nội dung khóa học";
+            result[kv.Key] = (kv.Value.Count, loc);
+        }
+
+        return result;
+    }
+
     public async Task<int> SaveChangesAsync(CancellationToken ct = default)
     {
         return await dbContext.SaveChangesAsync(ct);

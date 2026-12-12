@@ -92,6 +92,41 @@ public sealed class CourseActivityFactRepository : ICourseActivityFactRepository
         return groups;
     }
 
+    public async Task<IReadOnlyList<(Guid CourseId, int Count, DateTimeOffset LatestOccurredAt)>> GetTop10WithTimestampAsync(
+        string metric,
+        DateTimeOffset? since,
+        int limit = 50,
+        CancellationToken ct = default)
+    {
+        IQueryable<CourseActivityFact> query = _dbContext.CourseActivityFacts.AsNoTracking();
+
+        if (since.HasValue)
+        {
+            query = query.Where(f => f.OccurredAt >= since.Value);
+        }
+
+        string targetActivity = string.Equals(metric, "REVIEWS", StringComparison.OrdinalIgnoreCase)
+            ? "REVIEW_NEW"
+            : "ENROLLMENT_NEW";
+
+        List<CourseActivityFact> facts = await query
+            .Where(f => f.ActivityType == targetActivity)
+            .ToListAsync(ct);
+
+        return facts
+            .GroupBy(f => f.CourseId)
+            .Select(g => (
+                CourseId: g.Key,
+                Count: targetActivity == "ENROLLMENT_NEW"
+                    ? g.Select(f => f.UserId).Distinct().Count()
+                    : g.Count(),
+                LatestOccurredAt: g.Max(f => f.OccurredAt)))
+            .OrderByDescending(x => x.Count)
+            .ThenBy(x => x.LatestOccurredAt)
+            .Take(limit)
+            .ToList();
+    }
+
     public async Task<IReadOnlyList<(Guid CourseId, DateTimeOffset LatestOccurredAt)>> GetRecentlyNominatedCourseIdsAsync(
         int limit = 10,
         CancellationToken ct = default)

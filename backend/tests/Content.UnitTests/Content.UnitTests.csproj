@@ -14,6 +14,8 @@
     <ProjectReference Include="..\..\src\Modules\Content\BrainMemo.Content.Infrastructure\BrainMemo.Content.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Modules\Content\BrainMemo.Content.Api\BrainMemo.Content.Api.csproj" />
     <ProjectReference Include="..\..\src\Modules\Course\BrainMemo.Course.Contracts\BrainMemo.Course.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Identity\BrainMemo.Identity.Contracts\BrainMemo.Identity.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Profile\BrainMemo.Profile.Contracts\BrainMemo.Profile.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -879,7 +879,7 @@ export function QuestionBankPage() {
                     className="inline-flex items-center gap-1.5 rounded-lg bg-brand-orange px-4 py-2 text-xs font-semibold text-white hover:bg-[#ea6d10] transition-colors"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>+ Thêm câu hỏi</span>
+                    <span>Thêm câu hỏi</span>
                   </button>
                 </div>
               )}

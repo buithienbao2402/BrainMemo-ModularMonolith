@@ -155,7 +155,10 @@ public sealed record ResourceDto(
     string OriginalFilename,
     string ContentType,
     long SizeBytes,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    bool IsInUse = false,
+    int UsageCount = 0,
+    string? UsageLocation = null);
 
 public sealed record ChapterSummaryDto(
     Guid Id,
