@@ -1,3 +1,4 @@
+using BrainMemo.Assessment.Contracts;
 using BrainMemo.BuildingBlocks.Abstractions.Cqrs;
 using BrainMemo.BuildingBlocks.Abstractions.Storage;
 using BrainMemo.Content.Contracts;
@@ -18,7 +19,8 @@ public sealed class ListMyCoursesQueryHandler(
     IProfileContract? profileContract,
     IFileStorage? fileStorage = null,
     ILogger<ListMyCoursesQueryHandler>? logger = null,
-    IContentContract? contentContract = null) : IQueryHandler<ListMyCoursesQuery, PagedResult<CourseCardDto>>
+    IContentContract? contentContract = null,
+    IAssessmentContract? assessmentContract = null) : IQueryHandler<ListMyCoursesQuery, PagedResult<CourseCardDto>>
 {
     private static readonly TimeSpan CoverUrlTtl = TimeSpan.FromMinutes(15);
 
@@ -34,6 +36,16 @@ public sealed class ListMyCoursesQueryHandler(
             : await courseRepository.ListMyEnrolledCoursesPagedAsync(request.UserId, page, pageSize, cancellationToken).ConfigureAwait(false);
 
         List<CourseCardDto> cards = [];
+        IReadOnlyDictionary<Guid, CourseRatingSummaryDto> ratingSummaries = new Dictionary<Guid, CourseRatingSummaryDto>();
+        if (assessmentContract is not null && pagedCourses.Items.Count > 0)
+        {
+            List<Guid> courseIds = pagedCourses.Items.Select(c => c.Id).ToList();
+            Result<IReadOnlyDictionary<Guid, CourseRatingSummaryDto>> ratingResult = assessmentContract.GetCourseRatingSummaries(courseIds);
+            if (ratingResult.IsSuccess)
+            {
+                ratingSummaries = ratingResult.Value;
+            }
+        }
 
         foreach (CourseEntity c in pagedCourses.Items)
         {
@@ -74,6 +86,14 @@ public sealed class ListMyCoursesQueryHandler(
                 }
             }
 
+            double? ratingAvg = null;
+            int ratingCount = 0;
+            if (ratingSummaries.TryGetValue(c.Id, out CourseRatingSummaryDto? summary))
+            {
+                ratingAvg = (double)summary.AvgRating;
+                ratingCount = summary.ReviewCount;
+            }
+
             cards.Add(new CourseCardDto(
                 Id: c.Id,
                 Name: c.Name,
@@ -83,8 +103,8 @@ public sealed class ListMyCoursesQueryHandler(
                 Status: c.Status.ToString().ToUpperInvariant(),
                 Tags: c.Tags.Select(t => t.Tag).ToArray(),
                 LearnerCount: learnerCount,
-                RatingAvg: null,
-                RatingCount: 0,
+                RatingAvg: ratingAvg,
+                RatingCount: ratingCount,
                 NominationCount: nominationCount,
                 ProgressPercent: null,
                 PublishStatus: c.PublishStatus.ToApiString(),

@@ -1012,12 +1012,15 @@ export function ChapterEditorPage() {
   }, [isNewMode, chapterId]);
 
   // Save Draft (Chỉ lưu khi click nút "Lưu nháp")
-  const handleSaveDraft = async (overrideBlockUpdates?: {
-    blockId: string;
-    title: string | null;
-    body: string | null;
-    quizConfig: QuizConfig;
-  }): Promise<string | null> => {
+  const handleSaveDraft = async (
+    overrideBlockUpdates?: {
+      blockId: string;
+      title: string | null;
+      body: string | null;
+      quizConfig: QuizConfig;
+    },
+    options?: { silentToast?: boolean }
+  ): Promise<string | null> => {
     if (isSavingDraftRef.current) {
       return createdChapterIdRef.current ?? (isNewMode ? null : chapterId);
     }
@@ -1154,11 +1157,13 @@ export function ChapterEditorPage() {
             },
           });
 
-          pushToast({
-            title: 'Lưu bản nháp thành công',
-            description: `Chương "${createdTitle}" đã được tạo và lưu thành công.`,
-            tone: 'success',
-          });
+          if (!options?.silentToast) {
+            pushToast({
+              title: 'Lưu bản nháp thành công',
+              description: `Chương "${createdTitle}" đã được tạo và lưu thành công.`,
+              tone: 'success',
+            });
+          }
 
           setSavedBlockIds(new Set(normalizedBlocks.map((b) => b.id)));
           setIsDirty(false);
@@ -1194,11 +1199,13 @@ export function ChapterEditorPage() {
             : old
         );
 
-        pushToast({
-          title: 'Lưu bản nháp thành công',
-          description: `Bản nháp đã được lưu an toàn (Phiên bản #${updated.lastVersionNo}).`,
-          tone: 'success',
-        });
+        if (!options?.silentToast) {
+          pushToast({
+            title: 'Lưu bản nháp thành công',
+            description: `Bản nháp đã được lưu an toàn (Phiên bản #${updated.lastVersionNo}).`,
+            tone: 'success',
+          });
+        }
         return chapterId;
       }
     } catch (err: unknown) {
@@ -1238,7 +1245,7 @@ export function ChapterEditorPage() {
   const handlePublish = async () => {
     let targetId = chapterId;
     if (isDirty || isNewMode) {
-      const savedId = await handleSaveDraft();
+      const savedId = await handleSaveDraft(undefined, { silentToast: true });
       if (!savedId) return;
       targetId = savedId;
     }

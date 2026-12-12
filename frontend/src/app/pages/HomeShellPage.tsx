@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useAuth } from '@/shared/hooks';
 import { useHomeDiscoveryQuery } from '@/features/discovery/api/discoveryApi';
 import {
@@ -26,6 +26,12 @@ export function HomeShellPage() {
   const isAuthenticated = status === 'authenticated' && Boolean(user);
 
   const { data: homeData, isLoading: isHomeLoading, refetch: refetchHome } = useHomeDiscoveryQuery();
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      void refetchHome();
+    }
+  }, [isAuthenticated, refetchHome]);
 
   const recentlyUpdatedCourses = useMemo(() => {
     if (!homeData?.recentlyUpdated) return [];

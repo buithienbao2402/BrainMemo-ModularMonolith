@@ -200,18 +200,27 @@ export function NotificationsPage() {
   // Total display count (preserve total across tab switches)
   const totalCount = useMemo(() => {
     if (!isMock) {
+      const allMeta = allNotificationsMeta?.meta as
+        | { totalCount?: number; totalItems?: number }
+        | undefined;
+      const currentMeta = apiNotifications?.meta as
+        | { totalCount?: number; totalItems?: number }
+        | undefined;
       return (
-        allNotificationsMeta?.meta?.totalItems ??
-        (selectedCategory !== 'UNREAD' ? apiNotifications?.meta?.totalItems : undefined) ??
+        allMeta?.totalCount ??
+        allMeta?.totalItems ??
+        (selectedCategory !== 'UNREAD'
+          ? (currentMeta?.totalCount ?? currentMeta?.totalItems)
+          : undefined) ??
         notifications.length
       );
     }
     return notifications.length === 9 ? 12 : notifications.length;
   }, [
     isMock,
-    allNotificationsMeta?.meta?.totalItems,
+    allNotificationsMeta?.meta,
     selectedCategory,
-    apiNotifications?.meta?.totalItems,
+    apiNotifications?.meta,
     notifications.length,
   ]);
 
