@@ -18,7 +18,6 @@ import {
   Link2,
   Loader2,
   X,
-  Sparkles,
 } from 'lucide-react';
 import {
   Button,
@@ -116,7 +115,6 @@ export function QuestionBlockEditor({
   questionId,
   onUpdate,
   onAddQuestionBelow,
-  onOpenAiQuestion,
   onRegisterQuestionSaver,
 }: QuestionBlockEditorProps) {
   const { pushToast } = useToast();

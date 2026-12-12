@@ -1,6 +1,5 @@
 import { useState, useRef } from 'react';
 import {
-  Sparkles,
   Plus,
   Trash2,
   RotateCw,
@@ -63,7 +62,6 @@ export function FlashcardBlockEditor({
   flashcards = [],
   aiReviewStatus = 'NOT_APPLICABLE',
   onUpdate,
-  onOpenAiFlashcard,
 }: FlashcardBlockEditorProps) {
   const { pushToast } = useToast();
   const [viewMode, setViewMode] = useState<'EDIT' | 'PREVIEW'>('EDIT');
