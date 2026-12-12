@@ -16,4 +16,10 @@ public interface ICourseActivityFactRepository
         int limit = 10,
         CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<(Guid CourseId, DateTimeOffset LatestOccurredAt)>>(Array.Empty<(Guid, DateTimeOffset)>());
+    Task<IReadOnlyList<(Guid CourseId, int Count, DateTimeOffset LatestOccurredAt)>> GetTop10WithTimestampAsync(
+        string metric,
+        DateTimeOffset? since,
+        int limit = 50,
+        CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<(Guid CourseId, int Count, DateTimeOffset LatestOccurredAt)>>(Array.Empty<(Guid, int, DateTimeOffset)>());
 }

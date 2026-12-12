@@ -39,15 +39,26 @@ public sealed class ListResourcesQueryHandler(
             request.CourseId,
             cancellationToken);
 
+        IReadOnlyDictionary<Guid, (int UsageCount, string FirstLocation)> usageMap = resources.Count > 0
+            ? await contentRepository.GetResourceUsageByCourseIdAsync(request.CourseId, cancellationToken)
+            : new Dictionary<Guid, (int, string)>();
+
         var dtos = resources
             .OrderByDescending(r => r.CreatedAt)
-            .Select(r => new ResourceDto(
-                r.Id,
-                r.Kind.ToString().ToUpperInvariant(),
-                r.OriginalFilename,
-                r.ContentType,
-                r.SizeBytes,
-                r.CreatedAt))
+            .Select(r =>
+            {
+                bool isInUse = usageMap.TryGetValue(r.Id, out var usage) && usage.UsageCount > 0;
+                return new ResourceDto(
+                    r.Id,
+                    r.Kind.ToString().ToUpperInvariant(),
+                    r.OriginalFilename,
+                    r.ContentType,
+                    r.SizeBytes,
+                    r.CreatedAt,
+                    IsInUse: isInUse,
+                    UsageCount: isInUse ? usage.UsageCount : 0,
+                    UsageLocation: isInUse ? usage.FirstLocation : null);
+            })
             .ToList();
 
         return Result.Success<IReadOnlyList<ResourceDto>>(dtos);

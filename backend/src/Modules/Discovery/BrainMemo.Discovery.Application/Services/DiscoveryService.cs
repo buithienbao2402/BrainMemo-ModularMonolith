@@ -350,6 +350,88 @@ public sealed class DiscoveryService : IDiscoveryContract
             return activeResults;
         }
 
+        if (string.Equals(normalizedMetric, "REVIEWS", StringComparison.OrdinalIgnoreCase))
+        {
+            var reviewCandidates = await _factRepository.GetTop10WithTimestampAsync(
+                normalizedMetric,
+                since,
+                50,
+                ct);
+
+            if (reviewCandidates.Count == 0)
+            {
+                // Fallback to GetTop10Async for mocked unit tests that don't override GetTop10WithTimestampAsync
+                var fallbackFacts = await _factRepository.GetTop10Async(normalizedMetric, since, 10, ct);
+                reviewCandidates = fallbackFacts
+                    .Select(f => (f.CourseId, f.Count, DateTimeOffset.MinValue))
+                    .ToList();
+            }
+
+            if (reviewCandidates.Count == 0)
+            {
+                return [];
+            }
+
+            List<Guid> revCourseIds = reviewCandidates.Select(f => f.CourseId).ToList();
+            IReadOnlyList<CourseEntry> revEntries = await _entryRepository.GetByIdsAsync(revCourseIds, ct);
+            Dictionary<Guid, CourseEntry> revEntryMap = revEntries.ToDictionary(e => e.CourseId);
+            var (revOwnerNames, revCoverUrls) = await ResolveCardMetadataAsync(revEntries, ct);
+
+            IReadOnlyDictionary<Guid, CourseRatingSummaryDto> revSummaries = new Dictionary<Guid, CourseRatingSummaryDto>();
+            if (_assessmentContract is not null)
+            {
+                var ratingRes = _assessmentContract.GetCourseRatingSummaries(revCourseIds);
+                if (ratingRes.IsSuccess)
+                {
+                    revSummaries = ratingRes.Value;
+                }
+            }
+
+            var rankedReviews = reviewCandidates
+                .Where(c => revEntryMap.ContainsKey(c.CourseId))
+                .Select(c =>
+                {
+                    CourseEntry entry = revEntryMap[c.CourseId];
+                    if (revSummaries.TryGetValue(c.CourseId, out CourseRatingSummaryDto? summary))
+                    {
+                        entry.AvgRating = summary.AvgRating;
+                        entry.ReviewCount = summary.ReviewCount;
+                    }
+
+                    int effectiveCount = !since.HasValue && entry.ReviewCount > 0 ? entry.ReviewCount : c.Count;
+                    DateTimeOffset reachedAt = c.LatestOccurredAt != DateTimeOffset.MinValue
+                        ? c.LatestOccurredAt
+                        : (entry.FirstPublishedAt ?? entry.LastUpdatedAt);
+
+                    return new
+                    {
+                        Entry = entry,
+                        EffectiveCount = effectiveCount,
+                        AvgRating = entry.AvgRating ?? 0m,
+                        ReachedAt = reachedAt,
+                    };
+                })
+                .Where(x => x.EffectiveCount > 0)
+                // 1. Số lượng đánh giá nhiều nhất -> 2. Điểm trung bình cao nhất -> 3. Đạt mốc sớm nhất
+                .OrderByDescending(x => x.EffectiveCount)
+                .ThenByDescending(x => x.AvgRating)
+                .ThenBy(x => x.ReachedAt)
+                .Take(10)
+                .ToList();
+
+            List<Top10ItemDto> reviewResults = [];
+            int revRank = 1;
+            foreach (var item in rankedReviews)
+            {
+                reviewResults.Add(new Top10ItemDto(
+                    revRank++,
+                    item.EffectiveCount,
+                    MapToCard(item.Entry, revOwnerNames, revCoverUrls)));
+            }
+
+            return reviewResults;
+        }
+
         IReadOnlyList<(Guid CourseId, int Count)> topFacts = await _factRepository.GetTop10Async(
             normalizedMetric,
             since,

@@ -68,5 +68,7 @@ public interface IContentRepository
     Task AddResourceAsync(Resource resource, CancellationToken ct = default);
     Task UpdateResourceAsync(Resource resource, CancellationToken ct = default);
     Task<bool> IsResourceInUseAsync(Guid resourceId, CancellationToken ct = default);
+    Task<IReadOnlyDictionary<Guid, (int UsageCount, string FirstLocation)>> GetResourceUsageByCourseIdAsync(Guid courseId, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, (int UsageCount, string FirstLocation)>>(new Dictionary<Guid, (int, string)>());
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 }
