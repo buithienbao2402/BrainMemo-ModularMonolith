@@ -263,6 +263,27 @@ public sealed class CourseRepository(CourseDbContext dbContext) : ICourseReposit
             .ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, int>> GetActiveLearnerCountsAsync(
+        IReadOnlyList<Guid> courseIds,
+        CancellationToken ct = default)
+    {
+        List<Guid> distinctIds = courseIds.Where(id => id != Guid.Empty).Distinct().ToList();
+        if (distinctIds.Count == 0)
+        {
+            return new Dictionary<Guid, int>();
+        }
+
+        var rows = await dbContext.Enrollments
+            .AsNoTracking()
+            .Where(e => distinctIds.Contains(e.CourseId) && e.Status == Domain.Enums.EnrollmentStatus.Active)
+            .GroupBy(e => e.CourseId)
+            .Select(g => new { CourseId = g.Key, Count = g.Count() })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return rows.ToDictionary(r => r.CourseId, r => r.Count);
+    }
+
     public async Task<int> GetNominationCountAsync(Guid courseId, CancellationToken ct = default)
     {
         return await dbContext.Nominations
@@ -478,6 +499,22 @@ public sealed class CourseRepository(CourseDbContext dbContext) : ICourseReposit
             items.RemoveAt(limit);
         }
 
+        List<Guid> snapshotIds = items.Select(c => c.Id).ToList();
+        IReadOnlyDictionary<Guid, int> learnerCounts = snapshotIds.Count > 0
+            ? await GetActiveLearnerCountsAsync(snapshotIds, ct).ConfigureAwait(false)
+            : new Dictionary<Guid, int>();
+
+        Dictionary<Guid, int> nominationCounts = snapshotIds.Count > 0
+            ? (await dbContext.Nominations
+                .AsNoTracking()
+                .Where(n => snapshotIds.Contains(n.CourseId) && n.WithdrawnAt == null)
+                .GroupBy(n => n.CourseId)
+                .Select(g => new { CourseId = g.Key, Count = g.Count() })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+                .ToDictionary(r => r.CourseId, r => r.Count)
+            : new Dictionary<Guid, int>();
+
         List<CourseSnapshotDto> snapshots = items.Select(c => new CourseSnapshotDto(
             Id: c.Id,
             OwnerUserId: c.OwnerUserId,
@@ -490,7 +527,9 @@ public sealed class CourseRepository(CourseDbContext dbContext) : ICourseReposit
             CreatedAt: c.CreatedAt,
             UpdatedAt: c.UpdatedAt,
             CoverStorageKey: c.CoverStorageKey,
-            PublishedAt: c.PublishedAt)).ToList();
+            PublishedAt: c.PublishedAt,
+            LearnerCount: learnerCounts.TryGetValue(c.Id, out int lc) ? lc : 0,
+            NominationCount: nominationCounts.TryGetValue(c.Id, out int nc) ? nc : 0)).ToList();
 
         Guid? nextAfterId = items.Count > 0 ? items[^1].Id : null;
         return new Page<CourseSnapshotDto>(snapshots, nextAfterId, hasMore);

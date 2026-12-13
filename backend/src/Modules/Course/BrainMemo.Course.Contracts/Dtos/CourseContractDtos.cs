@@ -51,7 +51,9 @@ public sealed record CourseSnapshotDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     string? CoverStorageKey = null,
-    DateTimeOffset? PublishedAt = null);
+    DateTimeOffset? PublishedAt = null,
+    int LearnerCount = 0,
+    int NominationCount = 0);
 
 public sealed record EnrollmentFactDto(
     Guid EnrollmentId,

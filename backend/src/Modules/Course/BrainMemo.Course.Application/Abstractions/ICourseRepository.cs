@@ -37,6 +37,8 @@ public interface ICourseRepository
     Task AddNominationAsync(Nomination nomination, CancellationToken ct = default);
     Task<CourseStatsDto> GetCourseStatsAsync(Guid courseId, CancellationToken ct = default);
     Task<int> GetLearnerCountAsync(Guid courseId, CancellationToken ct = default);
+    Task<IReadOnlyDictionary<Guid, int>> GetActiveLearnerCountsAsync(IReadOnlyList<Guid> courseIds, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, int>>(new Dictionary<Guid, int>());
     Task<int> GetNominationCountAsync(Guid courseId, CancellationToken ct = default);
     Task<Page<CourseEntity>> ListUserCoursesAsync(Guid userId, UserCourseRelation relation, CourseAudience audience, Guid? afterId, int limit, CancellationToken ct = default);
     Task<PagedResult<CourseEntity>> ListProfileCoursesPagedAsync(Guid userId, int page, int pageSize, CancellationToken ct = default);

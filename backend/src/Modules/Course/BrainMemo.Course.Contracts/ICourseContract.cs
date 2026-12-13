@@ -29,4 +29,6 @@ public interface ICourseContract
         Result.Success(new HashSet<Guid>());
     Task<IReadOnlyDictionary<Guid, string>> GetChapterAccessModesAsync(Guid courseId, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyDictionary<Guid, string>>(new Dictionary<Guid, string>());
+    Task<Result<IReadOnlyDictionary<Guid, int>>> GetActiveLearnerCountsAsync(IReadOnlyList<Guid> courseIds, CancellationToken ct = default) =>
+        Task.FromResult(Result.Failure<IReadOnlyDictionary<Guid, int>>(Error.NotFound("Not implemented.")));
 }
