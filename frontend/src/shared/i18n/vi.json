@@ -19,7 +19,7 @@
     "login": "Đăng nhập",
     "register": "Đăng ký",
     "logout": "Đăng xuất",
-    "verifyEmailBanner": "Tài khoản chưa xác minh email. Vui lòng kiểm tra hộp thư để xác minh trước khi tạo khóa học hoặc sử dụng tính năng AI.",
+    "verifyEmailBanner": "Tài khoản chưa xác minh email. Vui lòng kiểm tra hộp thư email của bạn để xác minh trước khi tạo khóa học.",
     "checkingSession": "Đang khôi phục phiên đăng nhập...",
     "fullNameLabel": "Họ và tên",
     "fullNamePlaceholder": "Ví dụ: Nguyễn Văn A",

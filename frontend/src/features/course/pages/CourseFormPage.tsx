@@ -199,7 +199,8 @@ export function CourseFormPage() {
     setFormError(null);
 
     if (!isEmailVerified) {
-      const msg = 'Bạn cần xác minh địa chỉ email trước khi tạo khóa học.';
+      const msg =
+        'Tài khoản chưa xác minh email. Vui lòng kiểm tra hộp thư email của bạn để xác minh trước khi tạo khóa học.';
       setFormError(msg);
       pushToast({
         title: 'Chưa xác minh email',
