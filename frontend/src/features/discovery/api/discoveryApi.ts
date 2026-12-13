@@ -118,6 +118,8 @@ export function useSearchCoursesQuery(params: SearchCoursesParams, enabled = tru
       );
     },
     enabled,
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 }
 

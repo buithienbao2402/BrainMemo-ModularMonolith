@@ -217,7 +217,7 @@ export function CourseDiscoveryPage() {
       }));
     }
 
-    return SCREENSHOT_COURSES.filter((course: DiscoveryCourseItem) => {
+    const mockFiltered = SCREENSHOT_COURSES.filter((course: DiscoveryCourseItem) => {
       // Keyword search
       if (qParam) {
         const query = qParam.toLowerCase();
@@ -255,7 +255,18 @@ export function CourseDiscoveryPage() {
 
       return true;
     });
-  }, [isMock, searchData, qParam, selectedTags, accessModeParam, statusParam]);
+
+    if (sortParam === 'MOST_LEARNERS') {
+      return [...mockFiltered].sort((a, b) => b.learnerCount - a.learnerCount);
+    }
+    if (sortParam === 'MOST_REVIEWED') {
+      return [...mockFiltered].sort((a, b) => b.ratingAvg - a.ratingAvg);
+    }
+    if (sortParam === 'NEWEST_LAUNCH') {
+      return [...mockFiltered].reverse();
+    }
+    return mockFiltered;
+  }, [isMock, searchData, qParam, selectedTags, accessModeParam, statusParam, sortParam]);
 
   const totalPages = !isMock
     ? Math.max(1, searchData?.meta?.totalPages ?? 1)

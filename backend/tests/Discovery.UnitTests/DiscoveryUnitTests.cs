@@ -550,4 +550,72 @@ public sealed class DiscoveryUnitTests
         var facts = await dbContext.CourseActivityFacts.ToListAsync();
         Assert.Empty(facts);
     }
+
+    [Fact]
+    public async Task SearchAsync_MatchesTagsAndSortsNewestLaunchVsRecentlyUpdated()
+    {
+        using DiscoveryDbContext dbContext = CreateInMemoryDbContext();
+        CourseEntryRepository entryRepo = new(dbContext);
+
+        DateTimeOffset day1 = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+        DateTimeOffset day2 = new(2026, 12, 2, 10, 0, 0, TimeSpan.Zero);
+        DateTimeOffset day3 = new(2026, 12, 5, 10, 0, 0, TimeSpan.Zero);
+
+        Guid olderLaunchedUpdatedLater = Guid.NewGuid();
+        Guid newerLaunchedNotUpdated = Guid.NewGuid();
+
+        await entryRepo.UpsertAsync(new CourseEntry
+        {
+            CourseId = olderLaunchedUpdatedLater,
+            Name = "Khóa học A",
+            OwnerDisplayName = "Giảng viên A",
+            AccessMode = "PUBLIC",
+            CourseStatus = "UPDATING",
+            TagList = ["dotnet", "backend"],
+            SourceRevision = 2,
+            FirstPublishedAt = day1,
+            LastUpdatedAt = day3,
+        });
+
+        await entryRepo.UpsertAsync(new CourseEntry
+        {
+            CourseId = newerLaunchedNotUpdated,
+            Name = "Khóa học B",
+            OwnerDisplayName = "Giảng viên B",
+            AccessMode = "PRIVATE",
+            CourseStatus = "COMPLETED",
+            TagList = ["dotnet", "csharp"],
+            SourceRevision = 1,
+            FirstPublishedAt = day2,
+            LastUpdatedAt = day2,
+        });
+
+        // Search by tag keyword + sort RECENTLY_UPDATED
+        var (recentItems, recentTotal) = await entryRepo.SearchAsync(
+            q: "dotnet",
+            tag: null,
+            accessMode: null,
+            status: null,
+            sort: "RECENTLY_UPDATED",
+            page: 1,
+            pageSize: 10);
+
+        Assert.Equal(2, recentTotal);
+        Assert.Equal(olderLaunchedUpdatedLater, recentItems[0].CourseId);
+        Assert.Equal(newerLaunchedNotUpdated, recentItems[1].CourseId);
+
+        // Sort NEWEST_LAUNCH
+        var (newestItems, newestTotal) = await entryRepo.SearchAsync(
+            q: "dotnet",
+            tag: null,
+            accessMode: null,
+            status: null,
+            sort: "NEWEST_LAUNCH",
+            page: 1,
+            pageSize: 10);
+
+        Assert.Equal(2, newestTotal);
+        Assert.Equal(newerLaunchedNotUpdated, newestItems[0].CourseId);
+        Assert.Equal(olderLaunchedUpdatedLater, newestItems[1].CourseId);
+    }
 }

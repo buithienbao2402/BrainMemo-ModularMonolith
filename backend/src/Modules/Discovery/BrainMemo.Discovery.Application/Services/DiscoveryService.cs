@@ -19,6 +19,7 @@ namespace BrainMemo.Discovery.Application.Services;
 public sealed class DiscoveryService : IDiscoveryContract
 {
     private static readonly TimeSpan CoverUrlTtl = TimeSpan.FromMinutes(30);
+    private static int _autoBackfilledFirstPublishedAt;
 
     private readonly ICourseEntryRepository _entryRepository;
     private readonly ICourseActivityFactRepository _factRepository;
@@ -293,6 +294,33 @@ public sealed class DiscoveryService : IDiscoveryContract
             pageSize,
             filter.OwnerId,
             ct);
+
+        if (_courseContract is not null
+            && items.Any(e => e.FirstPublishedAt is null)
+            && Interlocked.CompareExchange(ref _autoBackfilledFirstPublishedAt, 1, 0) == 0)
+        {
+            try
+            {
+                int rebuilt = await RebuildReadModelAsync(ct);
+                if (rebuilt > 0)
+                {
+                    (items, totalCount) = await _entryRepository.SearchAsync(
+                        filter.Q,
+                        filter.Tag,
+                        filter.AccessMode,
+                        filter.Status,
+                        filter.Sort,
+                        page,
+                        pageSize,
+                        filter.OwnerId,
+                        ct);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Auto backfill of Discovery read model failed during search.");
+            }
+        }
 
         int totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
 
@@ -821,7 +849,10 @@ public sealed class DiscoveryService : IDiscoveryContract
                 entry.TagList = snapshot.Tags;
                 entry.CoverStorageKey = snapshot.CoverStorageKey ?? existing?.CoverStorageKey;
                 entry.SourceRevision = snapshot.Revision;
-                entry.LastUpdatedAt = snapshot.UpdatedAt;
+                entry.FirstPublishedAt = snapshot.PublishedAt ?? existing?.FirstPublishedAt ?? snapshot.CreatedAt;
+                entry.LastUpdatedAt = existing is not null && existing.LastUpdatedAt > snapshot.UpdatedAt
+                    ? existing.LastUpdatedAt
+                    : snapshot.UpdatedAt;
                 entry.SyncedAt = DateTimeOffset.UtcNow;
 
                 await _entryRepository.UpsertAsync(entry, ct);

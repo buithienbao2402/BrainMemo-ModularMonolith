@@ -152,15 +152,6 @@ public sealed class CourseEntryRepository : ICourseEntryRepository
             query = query.Where(e => e.OwnerUserId == ownerId.Value);
         }
 
-        if (!string.IsNullOrWhiteSpace(q))
-        {
-            string keyword = q.Trim().ToLower();
-            query = query.Where(e =>
-                e.Name.ToLower().Contains(keyword) ||
-                e.OwnerDisplayName.ToLower().Contains(keyword) ||
-                (e.Description != null && e.Description.ToLower().Contains(keyword)));
-        }
-
         if (!string.IsNullOrWhiteSpace(accessMode))
         {
             query = query.Where(e => e.AccessMode == accessMode);
@@ -171,25 +162,33 @@ public sealed class CourseEntryRepository : ICourseEntryRepository
             query = query.Where(e => e.CourseStatus == status);
         }
 
-        // Lọc tag: hỗ trợ tìm theo nhiều tag phân tách bằng dấu phẩy (khớp tất cả tag đã chọn)
+        // Lọc từ khóa (tên khóa học, tác giả, mô tả hoặc tag) và tag (hỗ trợ nhiều tag phân tách bằng dấu phẩy)
+        string keyword = q?.Trim() ?? string.Empty;
         string[] selectedTags = string.IsNullOrWhiteSpace(tag)
             ? []
             : tag.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
 
-        List<CourseEntry> candidates;
+        List<CourseEntry> candidates = await query.ToListAsync(ct);
+
+        if (!string.IsNullOrEmpty(keyword))
+        {
+            candidates = candidates
+                .Where(e =>
+                    e.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
+                    e.OwnerDisplayName.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
+                    (!string.IsNullOrEmpty(e.Description) && e.Description.Contains(keyword, StringComparison.OrdinalIgnoreCase)) ||
+                    (e.TagList != null && e.TagList.Any(t => t.Contains(keyword, StringComparison.OrdinalIgnoreCase))))
+                .ToList();
+        }
+
         if (selectedTags.Length > 0)
         {
-            candidates = await query.ToListAsync(ct);
             candidates = candidates
                 .Where(e => e.TagList != null && selectedTags.All(st =>
                     e.TagList.Any(t => string.Equals(t, st, StringComparison.OrdinalIgnoreCase))))
                 .ToList();
-        }
-        else
-        {
-            candidates = await query.ToListAsync(ct);
         }
 
         int totalCount = candidates.Count;
@@ -205,7 +204,10 @@ public sealed class CourseEntryRepository : ICourseEntryRepository
             "MOST_NOMINATED" => candidates.OrderByDescending(e => e.NominationCount).ThenByDescending(e => e.LastUpdatedAt),
             "MOST_LEARNERS" => candidates.OrderByDescending(e => e.LearnerCount).ThenByDescending(e => e.LastUpdatedAt),
             "MOST_COMMENTED" => candidates.OrderByDescending(e => e.CommentCount).ThenByDescending(e => e.LastUpdatedAt),
-            _ => candidates.OrderByDescending(e => e.LastUpdatedAt).ThenByDescending(e => e.CourseId), // RECENTLY_UPDATED (mặc định)
+            _ => candidates
+                .OrderByDescending(e => e.LastUpdatedAt)
+                .ThenByDescending(e => e.FirstPublishedAt ?? e.LastUpdatedAt)
+                .ThenByDescending(e => e.CourseId), // RECENTLY_UPDATED (mặc định)
         };
 
         List<CourseEntry> items = sorted

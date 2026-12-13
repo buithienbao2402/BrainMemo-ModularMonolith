@@ -18,7 +18,8 @@ public sealed record CourseUpserted(
     string? Status = null,
     IReadOnlyList<string>? Tags = null,
     Guid? OwnerUserId = null,
-    string? CoverStorageKey = null) : IntegrationEvent(EventId, OccurredAt);
+    string? CoverStorageKey = null,
+    DateTimeOffset? PublishedAt = null) : IntegrationEvent(EventId, OccurredAt);
 
 public sealed record CoursePermanentlyDeleted(
     Guid EventId,
