@@ -171,8 +171,8 @@ public sealed class SubmitQuizAttemptCommandHandler : ICommandHandler<SubmitQuiz
         return Result.Success(new QuizSubmitResultDto(
             attempt.Id,
             attempt.Status,
-            attempt.TotalScore,
+            grading.PendingManual ? null : attempt.TotalScore,
             attempt.MaxScore,
-            grading.IsPassed));
+            grading.PendingManual ? null : grading.IsPassed));
     }
 }

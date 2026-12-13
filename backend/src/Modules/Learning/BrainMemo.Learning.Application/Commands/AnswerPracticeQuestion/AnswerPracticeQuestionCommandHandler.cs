@@ -38,6 +38,7 @@ public sealed class AnswerPracticeQuestionCommandHandler(
 
         return Result.Success(new PracticeAnswerResultDto(
             IsCorrect: evalResult.Value.IsCorrect,
-            Explanation: evalResult.Value.Explanation));
+            Explanation: evalResult.Value.Explanation,
+            CorrectAnswer: evalResult.Value.CorrectAnswer));
     }
 }

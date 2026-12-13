@@ -114,7 +114,8 @@ public sealed record PracticeOptionDto(
 public sealed record PracticeResultDto(
     bool IsCorrect,
     string? Explanation,
-    decimal EarnedPoints);
+    decimal EarnedPoints,
+    string? CorrectAnswer = null);
 
 public sealed record ResourceAuthDto(
     Guid ResourceId,

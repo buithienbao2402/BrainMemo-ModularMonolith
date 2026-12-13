@@ -134,7 +134,7 @@ public sealed class GetQuizAttemptQueryHandler : IQueryHandler<GetQuizAttemptQue
             attempt.StartedAt,
             attempt.DeadlineAt,
             attempt.SubmittedAt,
-            maskAnswers && attempt.Status == "IN_PROGRESS" ? null : attempt.TotalScore,
+            maskAnswers || attempt.Status != "GRADED" ? null : attempt.TotalScore,
             attempt.MaxScore,
             questions));
     }

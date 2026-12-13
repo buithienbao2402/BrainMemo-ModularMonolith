@@ -1,16 +1,20 @@
 using BrainMemo.BuildingBlocks.Abstractions.Cqrs;
+using BrainMemo.BuildingBlocks.Abstractions.Storage;
 using BrainMemo.Content.Application.Abstractions;
 using BrainMemo.Content.Domain.Entities;
 using BrainMemo.Course.Contracts;
 using BrainMemo.Course.Contracts.Dtos;
 using BrainMemo.Course.Contracts.Enums;
 using BrainMemo.SharedKernel.Results;
+using Microsoft.Extensions.Logging;
 
 namespace BrainMemo.Content.Application.Commands.DeleteResource;
 
 public sealed class DeleteResourceCommandHandler(
     IContentRepository contentRepository,
-    ICourseContract courseContract) : ICommandHandler<DeleteResourceCommand>
+    ICourseContract courseContract,
+    IFileStorage? fileStorage = null,
+    ILogger<DeleteResourceCommandHandler>? logger = null) : ICommandHandler<DeleteResourceCommand>
 {
     public async Task<Result> Handle(DeleteResourceCommand request, CancellationToken cancellationToken)
     {
@@ -50,6 +54,22 @@ public sealed class DeleteResourceCommandHandler(
         resource.SoftDelete();
         await contentRepository.UpdateResourceAsync(resource, cancellationToken);
         await contentRepository.SaveChangesAsync(cancellationToken);
+
+        if (fileStorage is not null && !string.IsNullOrWhiteSpace(resource.StorageKey))
+        {
+            try
+            {
+                await fileStorage.Delete(resource.StorageKey, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                logger?.LogWarning(
+                    ex,
+                    "Soft-deleted resource {ResourceId}, but failed to delete object {StorageKey} from storage.",
+                    resource.Id,
+                    resource.StorageKey);
+            }
+        }
 
         return Result.Success();
     }

@@ -68,6 +68,12 @@ export function QuizResultPage() {
     );
   }
 
+  const normalizeType = (raw?: string) => (raw || '').replace(/_/g, '').toUpperCase();
+  const isEssayType = (raw?: string) => {
+    const norm = normalizeType(raw);
+    return norm === 'SHORTESSAY' || norm === 'ESSAY';
+  };
+
   const questions = attempt.questions ?? [];
   const totalScore = attempt.totalScore ?? 0;
   const maxScore = attempt.maxScore > 0 ? attempt.maxScore : 10;
@@ -75,10 +81,10 @@ export function QuizResultPage() {
   const isPassed = percent >= 70; // Pass threshold default
 
   const hasPendingEssay = questions.some(
-    (q) =>
-      (q.questionType === 'SHORT_ESSAY' || q.questionType === 'ESSAY') &&
-      q.studentAnswer?.pointsEarned == null
+    (q) => isEssayType(q.questionType) && q.studentAnswer?.pointsEarned == null
   );
+  const isPendingGrading =
+    attempt.status !== 'GRADED' || hasPendingEssay || attempt.totalScore == null;
 
   return (
     <div className="min-h-screen bg-muted/20 py-8 px-4 sm:px-6">
@@ -108,34 +114,59 @@ export function QuizResultPage() {
         <div className="rounded-3xl border border-border bg-card p-6 sm:p-8 shadow-sm text-center space-y-5">
           <div
             className={`h-20 w-20 rounded-full flex items-center justify-center mx-auto transition-transform ${
-              isPassed
+              isPendingGrading
+                ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                : isPassed
                 ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
                 : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
             }`}
           >
-            {isPassed ? <Award className="h-10 w-10" /> : <XCircle className="h-10 w-10" />}
+            {isPendingGrading ? (
+              <Clock className="h-10 w-10" />
+            ) : isPassed ? (
+              <Award className="h-10 w-10" />
+            ) : (
+              <XCircle className="h-10 w-10" />
+            )}
           </div>
 
           <div className="space-y-1">
             <h1 className="text-2xl sm:text-3xl font-extrabold text-foreground">
-              {isPassed ? 'Chúc mừng! Bạn đã ĐẠT' : 'Bạn chưa đạt yêu cầu'}
+              {isPendingGrading
+                ? 'Bài làm đang chờ chấm điểm'
+                : isPassed
+                ? 'Chúc mừng! Bạn đã ĐẠT'
+                : 'Bạn chưa đạt yêu cầu'}
             </h1>
             <p className="text-xs sm:text-sm text-muted-foreground max-w-md mx-auto">
-              {isPassed
+              {isPendingGrading
+                ? 'Bài thi có câu tự luận hoặc đang chờ giảng viên chấm điểm. Điểm số chính thức và kết quả Đạt/Chưa đạt sẽ được cập nhật sau khi hoàn tất.'
+                : isPassed
                 ? 'Bạn đã hoàn thành xuất sắc bài kiểm tra và đạt yêu cầu kiến thức của chương học.'
                 : 'Hãy xem lại đáp án và lời giải chi tiết bên dưới để ôn tập kiến thức trước khi làm lại nhé.'}
             </p>
           </div>
 
           {/* Score Badge */}
-          <div className="inline-flex items-baseline gap-2 bg-muted/60 border border-border px-6 py-3 rounded-2xl">
-            <span className="text-3xl sm:text-4xl font-extrabold text-primary">
-              {totalScore.toFixed(1)}
-            </span>
-            <span className="text-sm font-semibold text-muted-foreground">
-              / {maxScore.toFixed(1)} điểm ({percent}%)
-            </span>
-          </div>
+          {isPendingGrading ? (
+            <div className="inline-flex items-baseline gap-2 bg-amber-500/10 border border-amber-500/30 px-6 py-3 rounded-2xl">
+              <span className="text-lg sm:text-xl font-extrabold text-amber-600 dark:text-amber-400">
+                Đang chờ chấm điểm
+              </span>
+              <span className="text-xs sm:text-sm font-semibold text-muted-foreground">
+                / {maxScore.toFixed(1)} điểm tối đa
+              </span>
+            </div>
+          ) : (
+            <div className="inline-flex items-baseline gap-2 bg-muted/60 border border-border px-6 py-3 rounded-2xl">
+              <span className="text-3xl sm:text-4xl font-extrabold text-primary">
+                {totalScore.toFixed(1)}
+              </span>
+              <span className="text-sm font-semibold text-muted-foreground">
+                / {maxScore.toFixed(1)} điểm ({percent}%)
+              </span>
+            </div>
+          )}
 
           {hasPendingEssay && (
             <div className="flex items-center justify-center gap-2 text-xs text-amber-600 dark:text-amber-400 bg-amber-500/10 py-2 px-4 rounded-xl max-w-lg mx-auto border border-amber-500/20">
@@ -156,7 +187,9 @@ export function QuizResultPage() {
             </div>
             <div className="p-3 rounded-xl border border-border/60 bg-muted/20 space-y-0.5 col-span-2 sm:col-span-1">
               <span className="text-[11px] text-muted-foreground">Trạng thái</span>
-              <p className="text-xs font-bold text-foreground">{attempt.status}</p>
+              <p className="text-xs font-bold text-foreground">
+                {isPendingGrading ? 'Chờ chấm điểm' : attempt.status}
+              </p>
             </div>
           </div>
 
@@ -195,16 +228,34 @@ export function QuizResultPage() {
               Chi tiết câu hỏi & Lời giải ({questions.length})
             </h2>
             <span className="text-xs text-muted-foreground">
-              Điểm đạt: {totalScore.toFixed(1)} / {maxScore.toFixed(1)}
+              {isPendingGrading
+                ? 'Điểm: Đang chờ chấm'
+                : `Điểm đạt: ${totalScore.toFixed(1)} / ${maxScore.toFixed(1)}`}
             </span>
           </div>
 
           <div className="space-y-4">
             {questions.map((q, idx) => {
+              const normType = normalizeType(q.questionType);
               const studentAnswer = q.studentAnswer;
-              const pointsEarned = studentAnswer?.pointsEarned ?? 0;
-              const isFullyCorrect = pointsEarned >= q.maxPoints && q.maxPoints > 0;
-              const isPartiallyCorrect = pointsEarned > 0 && pointsEarned < q.maxPoints;
+              const rawPointsEarned = studentAnswer?.pointsEarned;
+              const isQuestionPending =
+                rawPointsEarned == null && (isPendingGrading || isEssayType(q.questionType));
+              const pointsEarned = rawPointsEarned ?? 0;
+              const isFullyCorrect =
+                !isQuestionPending && pointsEarned >= q.maxPoints && q.maxPoints > 0;
+              const isPartiallyCorrect =
+                !isQuestionPending && pointsEarned > 0 && pointsEarned < q.maxPoints;
+              const isChoiceType =
+                normType === 'MULTIPLECHOICE' ||
+                normType === 'SINGLECHOICE' ||
+                normType === 'MULTIPLESELECT' ||
+                normType === 'TRUEFALSE' ||
+                (normType !== 'FILLBLANK' &&
+                  normType !== 'MATCHING' &&
+                  normType !== 'SHORTESSAY' &&
+                  normType !== 'ESSAY' &&
+                  (q.options?.length ?? 0) > 0);
 
               return (
                 <div
@@ -223,7 +274,11 @@ export function QuizResultPage() {
                     </div>
 
                     <div className="flex items-center gap-2">
-                      {isFullyCorrect ? (
+                      {isQuestionPending ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-bold text-amber-600 dark:text-amber-400">
+                          <Clock className="h-3.5 w-3.5" /> Chờ chấm ({q.maxPoints} đ)
+                        </span>
+                      ) : isFullyCorrect ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-bold text-emerald-600 dark:text-emerald-400">
                           <Check className="h-3.5 w-3.5" /> +{pointsEarned.toFixed(1)} / {q.maxPoints} đ
                         </span>
@@ -244,8 +299,8 @@ export function QuizResultPage() {
                     {q.stem}
                   </p>
 
-                  {/* Options review for MULTIPLE_CHOICE & TRUE_FALSE */}
-                  {(q.questionType === 'MULTIPLE_CHOICE' || q.questionType === 'TRUE_FALSE') && (
+                  {/* Options review for MULTIPLE_CHOICE, SINGLE_CHOICE, MULTIPLE_SELECT & TRUE_FALSE */}
+                  {isChoiceType && (
                     <div className="space-y-2 pt-1">
                       {q.options.map((opt, optIdx) => {
                         const isSelectedByStudent = (studentAnswer?.selectedOptionIds ?? []).includes(opt.id);
@@ -280,8 +335,114 @@ export function QuizResultPage() {
                     </div>
                   )}
 
+                  {/* FILL_BLANK review */}
+                  {normType === 'FILLBLANK' && (
+                    <div className="space-y-2 pt-1">
+                      {q.options.length > 0 ? (
+                        [...q.options]
+                          .sort((a, b) => (a.blankNo ?? a.position) - (b.blankNo ?? b.position))
+                          .map((opt, bIdx) => {
+                            const studentParts = (studentAnswer?.textAnswer || '').split(';');
+                            const studentVal = (studentParts[bIdx] ?? '').trim();
+                            return (
+                              <div
+                                key={opt.id}
+                                className="rounded-xl border border-border/70 bg-muted/15 p-3 space-y-1.5 text-xs sm:text-sm"
+                              >
+                                <div className="font-semibold text-foreground">
+                                  Ô trống #{opt.blankNo ?? bIdx + 1}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-muted-foreground">Bạn điền:</span>
+                                  <span className="font-medium text-foreground">
+                                    {studentVal || '(Chưa trả lời)'}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                                    Đáp án đúng:
+                                  </span>
+                                  <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                                    {opt.content}
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })
+                      ) : (
+                        <div className="space-y-2">
+                          <div className="p-3.5 rounded-xl border border-border bg-muted/20 space-y-1">
+                            <span className="text-xs font-semibold text-muted-foreground">
+                              Bạn điền:
+                            </span>
+                            <p className="text-xs sm:text-sm text-foreground whitespace-pre-wrap">
+                              {studentAnswer?.textAnswer || '(Chưa trả lời)'}
+                            </p>
+                          </div>
+                          {q.referenceAnswer && (
+                            <div className="p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 space-y-1">
+                              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                                Đáp án đúng:
+                              </span>
+                              <p className="text-xs sm:text-sm text-foreground whitespace-pre-wrap">
+                                {q.referenceAnswer}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* MATCHING review */}
+                  {normType === 'MATCHING' && (
+                    <div className="space-y-2 pt-1">
+                      {[...q.options]
+                        .sort((a, b) => a.position - b.position)
+                        .map((opt, mIdx) => {
+                          const studentMatch = (studentAnswer?.matches?.[opt.id] ?? '').trim();
+                          const expectedMatch = (opt.matchContent ?? '').trim();
+                          const isPairCorrect =
+                            Boolean(studentMatch) &&
+                            Boolean(expectedMatch) &&
+                            studentMatch.toLowerCase() === expectedMatch.toLowerCase();
+
+                          return (
+                            <div
+                              key={opt.id}
+                              className="rounded-xl border border-border/70 bg-muted/15 p-3 text-xs sm:text-sm space-y-1.5"
+                            >
+                              <div className="font-semibold text-foreground">
+                                {mIdx + 1}. {opt.content}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-muted-foreground">Bạn ghép:</span>
+                                <span
+                                  className={`font-medium ${
+                                    isPairCorrect
+                                      ? 'text-emerald-700 dark:text-emerald-300'
+                                      : 'text-rose-600 dark:text-rose-400'
+                                  }`}
+                                >
+                                  {studentMatch || '(Chưa chọn)'}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                                  Đáp án đúng:
+                                </span>
+                                <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                                  {expectedMatch || '—'}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  )}
+
                   {/* Essay or Text review */}
-                  {(q.questionType === 'SHORT_ESSAY' || q.questionType === 'ESSAY') && (
+                  {isEssayType(q.questionType) && (
                     <div className="space-y-2 pt-1">
                       <div className="p-3.5 rounded-xl border border-border bg-muted/20 space-y-1">
                         <span className="text-xs font-semibold text-muted-foreground">Bài làm của bạn:</span>
@@ -292,7 +453,7 @@ export function QuizResultPage() {
                       {q.referenceAnswer && (
                         <div className="p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 space-y-1">
                           <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                            Đáp án tham khảo / Hướng dẫn chấm:
+                            Đáp án đúng / Hướng dẫn chấm:
                           </span>
                           <p className="text-xs sm:text-sm text-foreground whitespace-pre-wrap leading-relaxed">
                             {q.referenceAnswer}
