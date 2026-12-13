@@ -200,10 +200,23 @@ public sealed class CourseEntryRepository : ICourseEntryRepository
                 .OrderByDescending(e => e.FirstPublishedAt ?? e.LastUpdatedAt)
                 .ThenByDescending(e => e.LastUpdatedAt)
                 .ThenByDescending(e => e.CourseId),
-            "MOST_REVIEWED" => candidates.OrderByDescending(e => e.ReviewCount).ThenByDescending(e => e.LastUpdatedAt),
-            "MOST_NOMINATED" => candidates.OrderByDescending(e => e.NominationCount).ThenByDescending(e => e.LastUpdatedAt),
-            "MOST_LEARNERS" => candidates.OrderByDescending(e => e.LearnerCount).ThenByDescending(e => e.LastUpdatedAt),
-            "MOST_COMMENTED" => candidates.OrderByDescending(e => e.CommentCount).ThenByDescending(e => e.LastUpdatedAt),
+            "MOST_REVIEWED" => candidates
+                .OrderByDescending(e => e.ReviewCount)
+                .ThenByDescending(e => e.AvgRating ?? 0m)
+                .ThenByDescending(e => e.LastUpdatedAt)
+                .ThenByDescending(e => e.CourseId),
+            "MOST_NOMINATED" => candidates
+                .OrderByDescending(e => e.NominationCount)
+                .ThenByDescending(e => e.LastUpdatedAt)
+                .ThenByDescending(e => e.CourseId),
+            "MOST_LEARNERS" => candidates
+                .OrderByDescending(e => e.LearnerCount)
+                .ThenByDescending(e => e.LastUpdatedAt)
+                .ThenByDescending(e => e.CourseId),
+            "MOST_COMMENTED" => candidates
+                .OrderByDescending(e => e.CommentCount)
+                .ThenByDescending(e => e.LastUpdatedAt)
+                .ThenByDescending(e => e.CourseId),
             _ => candidates
                 .OrderByDescending(e => e.LastUpdatedAt)
                 .ThenByDescending(e => e.FirstPublishedAt ?? e.LastUpdatedAt)

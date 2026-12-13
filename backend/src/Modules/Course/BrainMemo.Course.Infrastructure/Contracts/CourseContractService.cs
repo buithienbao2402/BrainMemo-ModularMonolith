@@ -270,6 +270,16 @@ public sealed class CourseContractService(
         return Result.Success(counts);
     }
 
+    public async Task<Result<IReadOnlyDictionary<Guid, int>>> GetActiveNominationCountsAsync(
+        IReadOnlyList<Guid> courseIds,
+        CancellationToken ct = default)
+    {
+        IReadOnlyDictionary<Guid, int> counts = await courseRepository
+            .GetActiveNominationCountsAsync(courseIds, ct)
+            .ConfigureAwait(false);
+        return Result.Success(counts);
+    }
+
     public Result<Page<EnrollmentFactDto>> ListEnrollmentFacts(DateTimeOffset? after, int limit)
     {
         Page<EnrollmentFactDto> page = courseRepository.ListEnrollmentFactsAsync(after, limit).GetAwaiter().GetResult();

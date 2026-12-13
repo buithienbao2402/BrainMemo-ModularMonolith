@@ -291,6 +291,27 @@ public sealed class CourseRepository(CourseDbContext dbContext) : ICourseReposit
             .ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, int>> GetActiveNominationCountsAsync(
+        IReadOnlyList<Guid> courseIds,
+        CancellationToken ct = default)
+    {
+        List<Guid> distinctIds = courseIds.Where(id => id != Guid.Empty).Distinct().ToList();
+        if (distinctIds.Count == 0)
+        {
+            return new Dictionary<Guid, int>();
+        }
+
+        var rows = await dbContext.Nominations
+            .AsNoTracking()
+            .Where(n => distinctIds.Contains(n.CourseId) && n.WithdrawnAt == null)
+            .GroupBy(n => n.CourseId)
+            .Select(g => new { CourseId = g.Key, Count = g.Count() })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return rows.ToDictionary(r => r.CourseId, r => r.Count);
+    }
+
     public async Task<Page<CourseEntity>> ListUserCoursesAsync(
         Guid userId,
         UserCourseRelation relation,
@@ -504,15 +525,8 @@ public sealed class CourseRepository(CourseDbContext dbContext) : ICourseReposit
             ? await GetActiveLearnerCountsAsync(snapshotIds, ct).ConfigureAwait(false)
             : new Dictionary<Guid, int>();
 
-        Dictionary<Guid, int> nominationCounts = snapshotIds.Count > 0
-            ? (await dbContext.Nominations
-                .AsNoTracking()
-                .Where(n => snapshotIds.Contains(n.CourseId) && n.WithdrawnAt == null)
-                .GroupBy(n => n.CourseId)
-                .Select(g => new { CourseId = g.Key, Count = g.Count() })
-                .ToListAsync(ct)
-                .ConfigureAwait(false))
-                .ToDictionary(r => r.CourseId, r => r.Count)
+        IReadOnlyDictionary<Guid, int> nominationCounts = snapshotIds.Count > 0
+            ? await GetActiveNominationCountsAsync(snapshotIds, ct).ConfigureAwait(false)
             : new Dictionary<Guid, int>();
 
         List<CourseSnapshotDto> snapshots = items.Select(c => new CourseSnapshotDto(
