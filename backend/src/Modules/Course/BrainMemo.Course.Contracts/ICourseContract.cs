@@ -31,4 +31,6 @@ public interface ICourseContract
         Task.FromResult<IReadOnlyDictionary<Guid, string>>(new Dictionary<Guid, string>());
     Task<Result<IReadOnlyDictionary<Guid, int>>> GetActiveLearnerCountsAsync(IReadOnlyList<Guid> courseIds, CancellationToken ct = default) =>
         Task.FromResult(Result.Failure<IReadOnlyDictionary<Guid, int>>(Error.NotFound("Not implemented.")));
+    Task<Result<IReadOnlyDictionary<Guid, int>>> GetActiveNominationCountsAsync(IReadOnlyList<Guid> courseIds, CancellationToken ct = default) =>
+        Task.FromResult(Result.Failure<IReadOnlyDictionary<Guid, int>>(Error.NotFound("Not implemented.")));
 }

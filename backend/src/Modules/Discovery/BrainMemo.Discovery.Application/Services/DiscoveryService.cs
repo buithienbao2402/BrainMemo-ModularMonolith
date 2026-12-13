@@ -284,6 +284,19 @@ public sealed class DiscoveryService : IDiscoveryContract
         int page = Math.Max(1, filter.Page);
         int pageSize = Math.Clamp(filter.PageSize, 1, 50); // Phân trang <= 50 (NFR-03)
 
+        if (_courseContract is not null
+            && Interlocked.CompareExchange(ref _autoBackfilledFirstPublishedAt, 1, 0) == 0)
+        {
+            try
+            {
+                await RebuildReadModelAsync(ct);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Initial Discovery read model sync failed during search.");
+            }
+        }
+
         (IReadOnlyList<CourseEntry> items, int totalCount) = await _entryRepository.SearchAsync(
             filter.Q,
             filter.Tag,
@@ -295,37 +308,13 @@ public sealed class DiscoveryService : IDiscoveryContract
             filter.OwnerId,
             ct);
 
-        if (_courseContract is not null
-            && items.Any(e => e.FirstPublishedAt is null)
-            && Interlocked.CompareExchange(ref _autoBackfilledFirstPublishedAt, 1, 0) == 0)
-        {
-            try
-            {
-                int rebuilt = await RebuildReadModelAsync(ct);
-                if (rebuilt > 0)
-                {
-                    (items, totalCount) = await _entryRepository.SearchAsync(
-                        filter.Q,
-                        filter.Tag,
-                        filter.AccessMode,
-                        filter.Status,
-                        filter.Sort,
-                        page,
-                        pageSize,
-                        filter.OwnerId,
-                        ct);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Auto backfill of Discovery read model failed during search.");
-            }
-        }
-
         int totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
 
-        bool learnerCountsUpdated = await SyncLiveLearnerCountsAsync(items, ct);
-        if (learnerCountsUpdated && string.Equals(filter.Sort, "MOST_LEARNERS", StringComparison.OrdinalIgnoreCase))
+        bool metricsUpdated = await SyncLiveCourseMetricsAsync(items, ct);
+        if (metricsUpdated && (
+            string.Equals(filter.Sort, "MOST_LEARNERS", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(filter.Sort, "MOST_NOMINATED", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(filter.Sort, "MOST_REVIEWED", StringComparison.OrdinalIgnoreCase)))
         {
             (items, totalCount) = await _entryRepository.SearchAsync(
                 filter.Q,
@@ -337,6 +326,7 @@ public sealed class DiscoveryService : IDiscoveryContract
                 pageSize,
                 filter.OwnerId,
                 ct);
+            totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
         }
 
         var (ownerNames, coverUrls) = await ResolveCardMetadataAsync(items, ct);
@@ -373,7 +363,7 @@ public sealed class DiscoveryService : IDiscoveryContract
                 pageSize: 10,
                 ct: ct);
 
-            if (await SyncLiveLearnerCountsAsync(topEntries, ct))
+            if (await SyncLiveCourseMetricsAsync(topEntries, ct))
             {
                 (topEntries, _) = await _entryRepository.SearchAsync(
                     q: null,
@@ -563,7 +553,7 @@ public sealed class DiscoveryService : IDiscoveryContract
             return null;
         }
 
-        await SyncLiveLearnerCountsAsync([entry], ct);
+        await SyncLiveCourseMetricsAsync([entry], ct);
 
         int totalEligible = await _entryRepository.CountEligibleCoursesAsync(ct);
         int learnerRank = await _entryRepository.GetRankByLearnerCountAsync(courseId, ct);
@@ -847,6 +837,24 @@ public sealed class DiscoveryService : IDiscoveryContract
                 }
             }
 
+            IReadOnlyDictionary<Guid, CourseRatingSummaryDto> ratingSummaries = new Dictionary<Guid, CourseRatingSummaryDto>();
+            if (_assessmentContract is not null && snapshotResult.Value.Items.Count > 0)
+            {
+                try
+                {
+                    List<Guid> batchIds = snapshotResult.Value.Items.Select(s => s.Id).Distinct().ToList();
+                    var ratingRes = _assessmentContract.GetCourseRatingSummaries(batchIds);
+                    if (ratingRes.IsSuccess && ratingRes.Value is not null)
+                    {
+                        ratingSummaries = ratingRes.Value;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to resolve rating summaries during Discovery rebuild.");
+                }
+            }
+
             foreach (CourseSnapshotDto snapshot in snapshotResult.Value.Items)
             {
                 bool eligible = (snapshot.AccessMode == "PUBLIC" || snapshot.AccessMode == "PRIVATE")
@@ -881,6 +889,11 @@ public sealed class DiscoveryService : IDiscoveryContract
                 entry.SourceRevision = snapshot.Revision;
                 entry.LearnerCount = snapshot.LearnerCount;
                 entry.NominationCount = snapshot.NominationCount;
+                if (ratingSummaries.TryGetValue(snapshot.Id, out CourseRatingSummaryDto? ratingSummary))
+                {
+                    entry.AvgRating = ratingSummary.AvgRating;
+                    entry.ReviewCount = ratingSummary.ReviewCount;
+                }
                 entry.FirstPublishedAt = snapshot.PublishedAt ?? existing?.FirstPublishedAt ?? snapshot.CreatedAt;
                 entry.LastUpdatedAt = existing is not null && existing.LastUpdatedAt > snapshot.UpdatedAt
                     ? existing.LastUpdatedAt
@@ -910,7 +923,7 @@ public sealed class DiscoveryService : IDiscoveryContract
             return (ownerNames, coverUrls);
         }
 
-        await SyncLiveLearnerCountsAsync(entries, ct);
+        await SyncLiveCourseMetricsAsync(entries, ct);
 
         if (_profileContract is not null)
         {
@@ -980,11 +993,11 @@ public sealed class DiscoveryService : IDiscoveryContract
         return (ownerNames, coverUrls);
     }
 
-    private async Task<bool> SyncLiveLearnerCountsAsync(
+    private async Task<bool> SyncLiveCourseMetricsAsync(
         IReadOnlyCollection<CourseEntry> entries,
         CancellationToken ct)
     {
-        if (_courseContract is null || entries.Count == 0)
+        if (entries.Count == 0)
         {
             return false;
         }
@@ -995,35 +1008,104 @@ public sealed class DiscoveryService : IDiscoveryContract
             return false;
         }
 
-        try
+        IReadOnlyDictionary<Guid, int>? liveLearnerCounts = null;
+        IReadOnlyDictionary<Guid, int>? liveNominationCounts = null;
+        IReadOnlyDictionary<Guid, CourseRatingSummaryDto>? liveRatings = null;
+
+        if (_courseContract is not null)
         {
-            var countsResult = await _courseContract.GetActiveLearnerCountsAsync(courseIds, ct);
-            if (!countsResult.IsSuccess || countsResult.Value is null)
+            try
             {
-                return false;
+                var learnerRes = await _courseContract.GetActiveLearnerCountsAsync(courseIds, ct);
+                if (learnerRes.IsSuccess && learnerRes.Value is not null)
+                {
+                    liveLearnerCounts = learnerRes.Value;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to sync live learner counts from Course contract.");
             }
 
-            IReadOnlyDictionary<Guid, int> liveCounts = countsResult.Value;
-            bool anyUpdated = false;
-            foreach (CourseEntry entry in entries)
+            try
             {
-                int liveCount = liveCounts.TryGetValue(entry.CourseId, out int cnt) ? cnt : 0;
-                if (entry.LearnerCount != liveCount)
+                var nominationRes = await _courseContract.GetActiveNominationCountsAsync(courseIds, ct);
+                if (nominationRes.IsSuccess && nominationRes.Value is not null)
                 {
-                    entry.LearnerCount = liveCount;
-                    entry.SyncedAt = DateTimeOffset.UtcNow;
-                    await _entryRepository.UpsertAsync(entry, ct);
-                    anyUpdated = true;
+                    liveNominationCounts = nominationRes.Value;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to sync live nomination counts from Course contract.");
+            }
+        }
+
+        if (_assessmentContract is not null)
+        {
+            try
+            {
+                var ratingRes = _assessmentContract.GetCourseRatingSummaries(courseIds);
+                if (ratingRes.IsSuccess && ratingRes.Value is not null)
+                {
+                    liveRatings = ratingRes.Value;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to sync live rating summaries from Assessment contract.");
+            }
+        }
+
+        if (liveLearnerCounts is null && liveNominationCounts is null && liveRatings is null)
+        {
+            return false;
+        }
+
+        bool anyUpdated = false;
+        foreach (CourseEntry entry in entries)
+        {
+            bool changed = false;
+
+            if (liveLearnerCounts is not null)
+            {
+                int cnt = liveLearnerCounts.TryGetValue(entry.CourseId, out int lc) ? lc : 0;
+                if (entry.LearnerCount != cnt)
+                {
+                    entry.LearnerCount = cnt;
+                    changed = true;
                 }
             }
 
-            return anyUpdated;
+            if (liveNominationCounts is not null)
+            {
+                int nom = liveNominationCounts.TryGetValue(entry.CourseId, out int nc) ? nc : 0;
+                if (entry.NominationCount != nom)
+                {
+                    entry.NominationCount = nom;
+                    changed = true;
+                }
+            }
+
+            if (liveRatings is not null && liveRatings.TryGetValue(entry.CourseId, out CourseRatingSummaryDto? rating))
+            {
+                if (entry.ReviewCount != rating.ReviewCount || entry.AvgRating != rating.AvgRating)
+                {
+                    entry.ReviewCount = rating.ReviewCount;
+                    entry.AvgRating = rating.AvgRating;
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                entry.SyncedAt = DateTimeOffset.UtcNow;
+                await _entryRepository.UpsertAsync(entry, ct);
+                anyUpdated = true;
+            }
         }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to sync live learner counts from Course contract.");
-            return false;
-        }
+
+        return anyUpdated;
     }
 
     private static string ResolveOwnerName(CourseEntry entry, IReadOnlyDictionary<Guid, string> ownerNames)
