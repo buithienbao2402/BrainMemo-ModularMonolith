@@ -23,7 +23,8 @@ public static class CourseEventFactory
                 Status: course.Status.ToString().ToUpperInvariant(),
                 Tags: course.Tags.Select(t => t.Tag).ToArray(),
                 OwnerUserId: course.OwnerUserId,
-                CoverStorageKey: course.CoverStorageKey);
+                CoverStorageKey: course.CoverStorageKey,
+                PublishedAt: course.PublishedAt);
         }
 
         // RULE D18: When eligible is false, do NOT include content (Name, Description, Tags, etc.)

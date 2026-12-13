@@ -50,7 +50,8 @@ public sealed record CourseSnapshotDto(
     uint Revision,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    string? CoverStorageKey = null);
+    string? CoverStorageKey = null,
+    DateTimeOffset? PublishedAt = null);
 
 public sealed record EnrollmentFactDto(
     Guid EnrollmentId,
