@@ -488,6 +488,49 @@ export function useCourseOverviewQuery(
           }
         }
 
+        try {
+          const summaryRes = await unwrapApi(
+            apiClient.GET('/courses/{courseId}/reviews/summary' as any, {
+              params: { path: { courseId } },
+            } as any)
+          ) as any;
+          if (summaryRes) {
+            const totalReviews =
+              summaryRes.totalReviews ??
+              summaryRes.reviewCount ??
+              overview.stats?.totalRatings ??
+              0;
+            const avgRating =
+              summaryRes.averageRating ??
+              summaryRes.avgRating ??
+              overview.stats?.averageRating ??
+              0;
+            const dist = summaryRes.ratingDistribution ?? {};
+            const fiveStarCount = Number(dist['5'] ?? dist[5] ?? 0);
+            const fiveStarPct =
+              totalReviews > 0 ? Math.round((fiveStarCount / totalReviews) * 100) : 0;
+
+            overview.stats = {
+              ...overview.stats,
+              totalRatings: totalReviews,
+              averageRating: avgRating,
+              fiveStarPercentage:
+                overview.stats?.fiveStarPercentage && overview.stats.fiveStarPercentage > 0
+                  ? overview.stats.fiveStarPercentage
+                  : fiveStarPct,
+            };
+            if (overview.ranking?.byRatings) {
+              overview.ranking.byRatings = {
+                ...overview.ranking.byRatings,
+                ratingsCount: totalReviews,
+                averageRating: avgRating,
+              };
+            }
+          }
+        } catch {
+          // Ignore if review summary is unavailable
+        }
+
         return overview;
       } catch (err) {
         // Fallback for real backend where /overview is not a standalone route,
@@ -520,6 +563,17 @@ export function useCourseOverviewQuery(
           // Course may not be in discovery read-model yet (e.g. draft/private)
         }
 
+        let reviewSummaryRes: any = null;
+        try {
+          reviewSummaryRes = await unwrapApi(
+            apiClient.GET('/courses/{courseId}/reviews/summary' as any, {
+              params: { path: { courseId } },
+            } as any)
+          );
+        } catch {
+          // Ignore if reviews summary fails
+        }
+
         const totalCourses = rankingRes?.totalEligibleCourses ?? 0;
         const learnerRank = rankingRes?.learnerRank ?? 0;
         const nominationRank = rankingRes?.nominationRank ?? 0;
@@ -528,6 +582,22 @@ export function useCourseOverviewQuery(
           rank > 0 && total > 0 ? Math.max(1, Math.round((rank / total) * 100)) : 0;
 
         const courseObj = course as any;
+        const totalRatings =
+          reviewSummaryRes?.totalReviews ??
+          reviewSummaryRes?.reviewCount ??
+          courseObj?.ratingCount ??
+          rankingRes?.reviewCount ??
+          0;
+        const averageRating =
+          reviewSummaryRes?.averageRating ??
+          reviewSummaryRes?.avgRating ??
+          courseObj?.ratingAvg ??
+          0;
+        const dist = reviewSummaryRes?.ratingDistribution ?? {};
+        const fiveStarCount = Number(dist['5'] ?? dist[5] ?? 0);
+        const fiveStarPercentage =
+          totalRatings > 0 ? Math.round((fiveStarCount / totalRatings) * 100) : 0;
+
         return {
           course,
           stats: {
@@ -542,9 +612,9 @@ export function useCourseOverviewQuery(
             totalComments: stats?.commentCount ?? 0,
             newCommentsCount: 0,
             avgResponseTimeHours: 0,
-            totalRatings: courseObj?.ratingCount ?? 0,
-            averageRating: courseObj?.ratingAvg ?? 0,
-            fiveStarPercentage: 0,
+            totalRatings,
+            averageRating,
+            fiveStarPercentage,
             totalRecommendations: stats?.nominationCount ?? rankingRes?.nominationCount ?? 0,
             systemRank: learnerRank,
           },
@@ -566,8 +636,8 @@ export function useCourseOverviewQuery(
               rank: reviewRank,
               totalCourses,
               percentileTop: calcPercentileTop(reviewRank, totalCourses),
-              ratingsCount: course.ratingCount ?? rankingRes?.reviewCount ?? 0,
-              averageRating: course.ratingAvg ?? 0,
+              ratingsCount: totalRatings,
+              averageRating,
             },
           },
           pendingSubmissions: [],

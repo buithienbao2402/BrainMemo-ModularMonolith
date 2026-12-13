@@ -636,6 +636,23 @@ public class ContentContractService(
             }
         }
 
+        string? correctAnswer = q.QuestionType switch
+        {
+            QuestionType.MultipleChoice or QuestionType.TrueFalse =>
+                string.Join(", ", opts.Where(o => o.IsCorrect).OrderBy(o => o.Position).Select(o => o.Content)),
+            QuestionType.FillBlank => FormatFillBlankCorrectAnswer(opts),
+            QuestionType.Matching => string.Join(
+                " | ",
+                opts.OrderBy(o => o.Position).Select(o => $"{o.Content} → {o.MatchContent}")),
+            QuestionType.ShortEssay or QuestionType.Essay => q.ReferenceAnswer,
+            _ => null
+        };
+
+        if (string.IsNullOrWhiteSpace(correctAnswer))
+        {
+            correctAnswer = null;
+        }
+
         string? feedback = !string.IsNullOrWhiteSpace(q.Explanation)
             ? q.Explanation
             : q.ReferenceAnswer;
@@ -643,7 +660,22 @@ public class ContentContractService(
         return Result.Success(new PracticeResultDto(
             isCorrect,
             feedback,
-            isCorrect ? q.DefaultPoints : 0m));
+            isCorrect ? q.DefaultPoints : 0m,
+            correctAnswer));
+    }
+
+    private static string FormatFillBlankCorrectAnswer(IReadOnlyList<QuestionOption> opts)
+    {
+        List<QuestionOption> blanks = opts.OrderBy(o => o.BlankNo ?? o.Position).ToList();
+        if (blanks.Count == 0)
+        {
+            return string.Empty;
+        }
+        if (blanks.Count == 1)
+        {
+            return blanks[0].Content;
+        }
+        return string.Join(" | ", blanks.Select((b, idx) => $"Ô {b.BlankNo ?? (idx + 1)}: {b.Content}"));
     }
 
     public Result ImportAiGeneratedQuestions(Guid courseId, Guid requesterUserId, Guid aiJobId, IReadOnlyList<AiQuestionItem> items)

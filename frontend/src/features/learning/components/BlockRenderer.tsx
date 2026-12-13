@@ -51,6 +51,7 @@ export function BlockRenderer({
   const [answerResult, setAnswerResult] = useState<{
     isCorrect?: boolean | null;
     explanation?: string | null;
+    correctAnswer?: string | null;
   } | null>(null);
 
   const handleFlipCard = () => {
@@ -501,9 +502,16 @@ export function BlockRenderer({
                   <p className="font-bold">
                     {answerResult.isCorrect ? 'Chính xác!' : 'Chưa chính xác'}
                   </p>
-                  {answerResult.explanation && (
-                    <p className="leading-relaxed opacity-95">{answerResult.explanation}</p>
+                  {answerResult.correctAnswer && (
+                    <p className="leading-relaxed">
+                      <span className="font-semibold">Đáp án đúng: </span>
+                      <span>{answerResult.correctAnswer}</span>
+                    </p>
                   )}
+                  {answerResult.explanation &&
+                    answerResult.explanation.trim() !== answerResult.correctAnswer?.trim() && (
+                      <p className="leading-relaxed opacity-95">{answerResult.explanation}</p>
+                    )}
                 </div>
               </div>
             )}

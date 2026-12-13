@@ -5,7 +5,8 @@ namespace BrainMemo.Learning.Application.Commands.AnswerPracticeQuestion;
 
 public sealed record PracticeAnswerResultDto(
     bool? IsCorrect,
-    string? Explanation);
+    string? Explanation,
+    string? CorrectAnswer = null);
 
 public sealed record AnswerPracticeQuestionCommand(
     Guid CourseId,

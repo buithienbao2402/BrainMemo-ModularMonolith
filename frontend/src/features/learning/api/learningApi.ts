@@ -83,6 +83,7 @@ export interface AnswerPayload {
 export interface PracticeAnswerResult {
   isCorrect?: boolean | null;
   explanation?: string | null;
+  correctAnswer?: string | null;
 }
 
 /**
