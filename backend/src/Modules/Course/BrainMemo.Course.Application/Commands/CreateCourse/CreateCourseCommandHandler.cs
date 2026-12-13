@@ -38,7 +38,9 @@ public sealed class CreateCourseCommandHandler(
 
         if (accountStatusResult.IsFailure || !accountStatusResult.Value.EmailVerified)
         {
-            return Result.Failure<CourseDto>(new Error("EMAIL_NOT_VERIFIED", "Email must be verified before creating a course."));
+            return Result.Failure<CourseDto>(new Error(
+                "EMAIL_NOT_VERIFIED",
+                "Tài khoản chưa xác minh email. Vui lòng kiểm tra hộp thư email của bạn để xác minh trước khi tạo khóa học."));
         }
 
         Guid courseId = Guid.NewGuid();

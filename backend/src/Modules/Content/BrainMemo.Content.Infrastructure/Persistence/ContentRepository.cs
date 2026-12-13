@@ -641,7 +641,7 @@ public class ContentRepository(ContentDbContext dbContext) : IContentRepository
     {
         var chapters = await dbContext.Chapters
             .AsNoTracking()
-            .Where(c => c.CourseId == courseId && !c.IsDeleted)
+            .Where(c => c.CourseId == courseId && c.DeletedAt == null)
             .Select(c => new { c.Id, c.Position, c.Title })
             .ToListAsync(ct);
 
