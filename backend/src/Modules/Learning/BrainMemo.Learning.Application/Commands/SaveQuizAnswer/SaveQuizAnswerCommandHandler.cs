@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BrainMemo.Assessment.Contracts;
 using BrainMemo.BuildingBlocks.Abstractions.Cqrs;
 using BrainMemo.Content.Contracts;
 using BrainMemo.Learning.Application.Abstractions;
@@ -12,13 +13,16 @@ public sealed class SaveQuizAnswerCommandHandler : ICommandHandler<SaveQuizAnswe
 {
     private readonly ILearningRepository _learningRepository;
     private readonly IContentContract _contentContract;
+    private readonly IAssessmentContract? _assessmentContract;
 
     public SaveQuizAnswerCommandHandler(
         ILearningRepository learningRepository,
-        IContentContract contentContract)
+        IContentContract contentContract,
+        IAssessmentContract? assessmentContract = null)
     {
         _learningRepository = learningRepository;
         _contentContract = contentContract;
+        _assessmentContract = assessmentContract;
     }
 
     public async Task<Result<SaveAnswerResultDto>> Handle(SaveQuizAnswerCommand request, CancellationToken cancellationToken)
@@ -44,6 +48,16 @@ public sealed class SaveQuizAnswerCommandHandler : ICommandHandler<SaveQuizAnswe
         {
             attempt.Submit(now, autoSubmitted: true);
             await _learningRepository.SaveChangesAsync(cancellationToken);
+            try
+            {
+                var gradeRes = _assessmentContract?.GradeQuizAttempt(attempt.Id);
+                if (gradeRes is { IsSuccess: true, Value: { PendingManual: false } grading })
+                {
+                    attempt.ApplyGrading(grading.TotalScore, now);
+                    await _learningRepository.SaveChangesAsync(cancellationToken);
+                }
+            }
+            catch { }
             return Result.Failure<SaveAnswerResultDto>(Error.Validation("Hết thời gian làm bài thi."));
         }
 

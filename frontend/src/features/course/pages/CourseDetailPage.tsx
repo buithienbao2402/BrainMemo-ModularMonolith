@@ -229,7 +229,11 @@ export function CourseDetailPage() {
     refetch,
   } = useCourseQuery(courseId || '', { enabled: isAuthReady });
 
-  const { data: allChapters = [], isLoading: isChaptersLoading } = useChaptersQuery(courseId || '');
+  const {
+    data: allChapters = [],
+    isLoading: isChaptersLoading,
+    refetch: refetchChapters,
+  } = useChaptersQuery(courseId || '', { enabled: isAuthReady });
   const { data: overviewData, refetch: refetchOverview } = useCourseOverviewQuery(
     courseId || '',
     'ALL_TIME',
@@ -242,10 +246,11 @@ export function CourseDetailPage() {
     const nextUserId = currentUser?.id ?? null;
     if (lastAuthUserIdRef.current !== undefined && lastAuthUserIdRef.current !== nextUserId) {
       void refetch();
+      void refetchChapters();
       void refetchOverview();
     }
     lastAuthUserIdRef.current = nextUserId;
-  }, [isAuthReady, currentUser?.id, courseId, refetch, refetchOverview]);
+  }, [isAuthReady, currentUser?.id, courseId, refetch, refetchChapters, refetchOverview]);
   const { data: nominationSummary } = useNominationSummaryQuery(courseId || '');
   const { data: reviewSummary } = useCourseReviewSummary(courseId || '');
   const { data: reviewsResponse } = useCourseReviews(courseId || '', { page: 1, pageSize: 20 });
@@ -467,7 +472,10 @@ export function CourseDetailPage() {
 
   const viewer = course.viewer || {};
   const isOwner = viewer.isOwner || (currentUser && currentUser.id === course.owner?.id);
-  const chapters = allChapters.filter((c) => isOwner || c.status === 'PUBLISHED');
+  const chapters = allChapters.filter((c) => c.status === 'PUBLISHED');
+  const draftChaptersCount = isOwner
+    ? allChapters.filter((c) => c.status !== 'PUBLISHED').length
+    : 0;
   const enrollmentStatus = viewer.enrollmentStatus;
   const isEnrolledActive = enrollmentStatus === 'ACTIVE';
   const isPendingApproval = enrollmentStatus === 'PENDING_APPROVAL';
@@ -1322,6 +1330,17 @@ export function CourseDetailPage() {
                 {chapters.length > 0
                   ? `Tổng cộng ${chapters.length} chương bài học`
                   : 'Chưa có chương bài học nào'}
+                {draftChaptersCount > 0 && (
+                  <>
+                    {' · '}
+                    <Link
+                      to={`/courses/${courseId}/manage/content?tab=draft`}
+                      className="font-medium text-[#f97316] hover:underline"
+                    >
+                      {draftChaptersCount} chương nháp chưa xuất bản (Quản lý / xóa)
+                    </Link>
+                  </>
+                )}
               </p>
             </div>
           </div>

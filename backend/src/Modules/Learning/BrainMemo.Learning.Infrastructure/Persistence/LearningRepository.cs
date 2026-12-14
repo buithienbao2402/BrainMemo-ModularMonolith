@@ -282,6 +282,15 @@ public sealed class LearningRepository(LearningDbContext dbContext) : ILearningR
             .ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<QuizAttempt>> ListSubmittedQuizAttemptsByCourseAsync(Guid courseId, CancellationToken ct = default)
+    {
+        return await dbContext.QuizAttempts
+            .Where(q => q.CourseId == courseId && q.Status == "SUBMITTED")
+            .OrderByDescending(q => q.SubmittedAt ?? q.StartedAt)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+    }
+
     public async Task<AssignmentSubmission?> GetAssignmentSubmissionAsync(Guid userId, Guid assignmentBlockId, CancellationToken ct = default)
     {
         return await dbContext.AssignmentSubmissions

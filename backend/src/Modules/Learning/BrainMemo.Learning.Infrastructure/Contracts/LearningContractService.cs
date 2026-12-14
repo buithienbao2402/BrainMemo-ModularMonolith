@@ -267,4 +267,39 @@ public sealed class LearningContractService(
             CompletedLearnerCount: completedCount,
             CommentCount: commentCount));
     }
+
+    public Result<IReadOnlyList<SubmittedWorkItemDto>> ListSubmittedWorkForGrading(Guid courseId)
+    {
+        IReadOnlyList<QuizAttempt> quizAttempts = learningRepository
+            .ListSubmittedQuizAttemptsByCourseAsync(courseId)
+            .GetAwaiter().GetResult();
+
+        IReadOnlyList<AssignmentSubmission> assignments = learningRepository
+            .ListPendingAssignmentSubmissionsAsync(courseId)
+            .GetAwaiter().GetResult();
+
+        var items = new List<SubmittedWorkItemDto>(quizAttempts.Count + assignments.Count);
+
+        foreach (QuizAttempt attempt in quizAttempts)
+        {
+            items.Add(new SubmittedWorkItemDto(
+                Kind: "QUIZ_ATTEMPT",
+                SourceId: attempt.Id,
+                UserId: attempt.UserId,
+                BlockId: attempt.QuizBlockId,
+                SubmittedAt: attempt.SubmittedAt ?? attempt.StartedAt));
+        }
+
+        foreach (AssignmentSubmission sub in assignments)
+        {
+            items.Add(new SubmittedWorkItemDto(
+                Kind: "ASSIGNMENT",
+                SourceId: sub.Id,
+                UserId: sub.UserId,
+                BlockId: sub.AssignmentBlockId,
+                SubmittedAt: sub.SubmittedAt ?? sub.UpdatedAt));
+        }
+
+        return Result.Success<IReadOnlyList<SubmittedWorkItemDto>>(items);
+    }
 }

@@ -6,7 +6,10 @@ public sealed record GradingQueueItemDto(
     Guid BlockId,
     string BlockTitle,
     GradingLearnerRefDto Learner,
-    DateTimeOffset? SubmittedAt);
+    DateTimeOffset? SubmittedAt,
+    bool IsFullyGraded = false,
+    decimal? Score = null,
+    decimal? MaxScore = null);
 
 public sealed record GradingLearnerRefDto(
     Guid Id,

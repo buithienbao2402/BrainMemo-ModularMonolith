@@ -5,6 +5,7 @@ using BrainMemo.Assessment.Contracts.Events;
 using BrainMemo.Assessment.Domain.Entities;
 using BrainMemo.Assessment.Domain.Enums;
 using BrainMemo.BuildingBlocks.Abstractions.Outbox;
+using BrainMemo.Content.Contracts;
 using BrainMemo.Learning.Contracts;
 using BrainMemo.SharedKernel.Results;
 using Microsoft.Extensions.Logging;
@@ -17,6 +18,7 @@ public class AssessmentContractService : IAssessmentContract
     private readonly ILearningContract _learningContract;
     private readonly IEnumerable<IGradingStrategy> _strategies;
     private readonly IOutboxWriter? _outboxWriter;
+    private readonly IContentContract? _contentContract;
     private readonly ILogger<AssessmentContractService> _logger;
 
     public AssessmentContractService(
@@ -24,13 +26,37 @@ public class AssessmentContractService : IAssessmentContract
         ILearningContract learningContract,
         IEnumerable<IGradingStrategy> strategies,
         ILogger<AssessmentContractService> logger,
-        IOutboxWriter? outboxWriter = null)
+        IOutboxWriter? outboxWriter = null,
+        IContentContract? contentContract = null)
     {
         _repository = repository;
         _learningContract = learningContract;
         _strategies = strategies;
         _logger = logger;
         _outboxWriter = outboxWriter;
+        _contentContract = contentContract;
+    }
+
+    private string ResolveBlockTitle(Guid courseId, Guid blockId, string fallback)
+    {
+        try
+        {
+            if (_contentContract != null)
+            {
+                var blocksRes = _contentContract.GetAssessableBlocks(courseId);
+                if (blocksRes.IsSuccess && blocksRes.Value != null)
+                {
+                    var match = blocksRes.Value.FirstOrDefault(b => b.BlockId == blockId);
+                    if (match != null && !string.IsNullOrWhiteSpace(match.Title))
+                    {
+                        return match.Title;
+                    }
+                }
+            }
+        }
+        catch { }
+
+        return fallback;
     }
 
     public Result<GradeQuizAttemptResult> GradeQuizAttempt(Guid attemptId)
@@ -46,11 +72,12 @@ public class AssessmentContractService : IAssessmentContract
             return Result.Success();
         }
 
+        string title = ResolveBlockTitle(courseId, blockId, "Bài tập đánh giá");
         var component = _repository.GetOrCreateDefaultComponentAsync(
             courseId,
             "ASSIGNMENT",
             blockId,
-            "Bài tập đánh giá",
+            title,
             10.0m).GetAwaiter().GetResult();
 
         var record = new GradeRecord(
@@ -126,12 +153,14 @@ public class AssessmentContractService : IAssessmentContract
         bool? isPassed = isFullyGraded ? (totalMaxScore > 0 ? (calculatedTotalScore / totalMaxScore * 100m >= passPercent) : true) : null;
         var now = DateTimeOffset.UtcNow;
 
+        string quizTitle = ResolveBlockTitle(attempt.CourseId, attempt.QuizBlockId, "Quiz Component");
+        decimal safeMaxScore = totalMaxScore > 0 ? totalMaxScore : 1.0m;
         var component = await _repository.GetOrCreateDefaultComponentAsync(
             attempt.CourseId,
             "QUIZ",
             attempt.QuizBlockId,
-            "Quiz Component",
-            totalMaxScore);
+            quizTitle,
+            safeMaxScore);
 
         var existingRecord = await _repository.GetGradeRecordBySourceAttemptIdAsync(attemptId);
         Guid recordId = existingRecord?.Id ?? Guid.NewGuid();

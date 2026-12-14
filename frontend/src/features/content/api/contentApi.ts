@@ -62,7 +62,7 @@ export type CreateResourceRequest = {
  * List chapters of a course (FR-CNT-01).
  * Course owner receives all chapters (draft & published), others get published only.
  */
-export function useChaptersQuery(courseId: string) {
+export function useChaptersQuery(courseId: string, options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: queryKeys.content.chapters(courseId),
     queryFn: async (): Promise<ChapterSummary[]> => {
@@ -72,7 +72,7 @@ export function useChaptersQuery(courseId: string) {
         })
       );
     },
-    enabled: Boolean(courseId),
+    enabled: Boolean(courseId) && (options?.enabled ?? true),
   });
 }
 
@@ -93,6 +93,7 @@ export function useCreateChapterMutation(courseId: string) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.content.chapters(courseId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.courses.detail(courseId) });
     },
   });
 }
@@ -114,6 +115,7 @@ export function useReorderChaptersMutation(courseId: string) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.content.chapters(courseId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.courses.detail(courseId) });
     },
   });
 }
@@ -241,6 +243,7 @@ export function useDeleteChapterMutation(courseId: string) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.content.chapters(courseId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.courses.detail(courseId) });
     },
   });
 }

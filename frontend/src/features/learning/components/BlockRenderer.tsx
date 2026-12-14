@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   RotateCcw,
   ChevronLeft,
@@ -7,6 +8,7 @@ import {
   CheckCircle2,
   XCircle,
   Layers,
+  FileEdit,
 } from 'lucide-react';
 import { Button } from '@/shared/ui';
 import { renderMarkdownToHtml } from '@/shared/utils/markdown';
@@ -538,6 +540,33 @@ export function BlockRenderer({
             openAt={(block.quizSummary as any)?.openAt}
             closeAt={(block.quizSummary as any)?.closeAt}
           />
+        </div>
+      )}
+
+      {/* 10. ASSIGNMENT */}
+      {normalizedType === 'ASSIGNMENT' && (
+        <div className="not-prose my-6 rounded-2xl border border-border bg-card p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-primary">
+              <FileEdit className="h-4 w-4" />
+              <span>Bài tập nộp bài</span>
+            </div>
+            <h3 className="text-base font-bold text-foreground">
+              {block.title || 'Bài tập đánh giá'}
+            </h3>
+            {block.body && (
+              <p className="text-xs sm:text-sm text-muted-foreground line-clamp-2">
+                {block.body}
+              </p>
+            )}
+          </div>
+          <Link
+            to={`/courses/${courseId}/assignments/${block.id}`}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#ff7a1a] hover:bg-[#e86f17] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white shrink-0 transition-colors"
+          >
+            <FileEdit className="h-4 w-4" />
+            <span>Mở bài tập</span>
+          </Link>
         </div>
       )}
     </section>

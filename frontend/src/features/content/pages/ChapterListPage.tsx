@@ -1,5 +1,5 @@
-import { useState, useMemo } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useState, useMemo, useEffect } from 'react';
+import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Home,
   ChevronRight,
@@ -100,7 +100,17 @@ export function ChapterListPage() {
   const { mutateAsync: publishChapter } = usePublishChapterActionMutation(courseId);
 
   // Filter & Search states: Only 2 tabs (PUBLISHED and DRAFT), default PUBLISHED
-  const [filterTab, setFilterTab] = useState<'PUBLISHED' | 'DRAFT'>('PUBLISHED');
+  const [searchParams] = useSearchParams();
+  const initialTab = searchParams.get('tab')?.toLowerCase() === 'draft' ? 'DRAFT' : 'PUBLISHED';
+  const [filterTab, setFilterTab] = useState<'PUBLISHED' | 'DRAFT'>(initialTab);
+  useEffect(() => {
+    const tabParam = searchParams.get('tab')?.toLowerCase();
+    if (tabParam === 'draft') {
+      setFilterTab('DRAFT');
+    } else if (tabParam === 'published') {
+      setFilterTab('PUBLISHED');
+    }
+  }, [searchParams]);
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 5; // Cố định 5 mục/trang, không dùng dropdown

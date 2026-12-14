@@ -32,9 +32,10 @@ public sealed class GradingController(ISender sender) : ControllerBase
         [FromQuery] string? kind,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
+        [FromQuery] string? status = null,
         CancellationToken ct = default)
     {
-        var query = new ListGradingQueueQuery(courseId, kind, page, pageSize);
+        var query = new ListGradingQueueQuery(courseId, kind, page, pageSize, status);
         var result = await sender.Send(query, ct).ConfigureAwait(false);
 
         return result.IsSuccess

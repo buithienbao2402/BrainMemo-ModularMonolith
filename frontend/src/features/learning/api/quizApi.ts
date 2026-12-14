@@ -188,6 +188,7 @@ export function useSubmitQuizAttemptMutation(attemptId: string) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.learning.quizAttempt(attemptId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.learning.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.assessment.all });
     },
   });
 }

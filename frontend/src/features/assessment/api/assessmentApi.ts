@@ -38,6 +38,9 @@ export interface GradingQueueItemDto {
   blockTitle: string;
   learner: GradingLearnerRefDto;
   submittedAt?: string | null;
+  isFullyGraded?: boolean;
+  score?: number | null;
+  maxScore?: number | null;
 }
 
 export interface ManualQuestionGradeInput {
@@ -283,15 +286,21 @@ export function useDeleteComponent(courseId: string, blockId: string) {
   });
 }
 
-export function useGradingQueue(courseId: string, kind?: string, page = 1, pageSize = 20) {
+export function useGradingQueue(
+  courseId: string,
+  kind?: string,
+  page = 1,
+  pageSize = 20,
+  status?: string
+) {
   return useQuery({
-    queryKey: queryKeys.assessment.gradingQueue(courseId, { kind, page, pageSize }),
+    queryKey: queryKeys.assessment.gradingQueue(courseId, { kind, page, pageSize, status }),
     queryFn: async (): Promise<GradingQueueItemDto[]> => {
       return unwrapApi(
         (apiClient as any).GET('/courses/{courseId}/assessment/grading-queue', {
           params: {
             path: { courseId },
-            query: { kind, page, pageSize },
+            query: { kind, page, pageSize, status },
           },
         }),
       );

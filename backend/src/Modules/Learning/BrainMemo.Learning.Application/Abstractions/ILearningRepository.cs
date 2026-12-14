@@ -38,6 +38,8 @@ public interface ILearningRepository
     Task<IReadOnlyList<QuizAttemptAnswer>> GetQuizAttemptAnswersAsync(Guid attemptId, CancellationToken ct = default);
     Task<QuizAttemptAnswer?> GetQuizAttemptAnswerAsync(Guid attemptId, Guid questionId, CancellationToken ct = default);
     Task<IReadOnlyList<QuizAttempt>> ListExpiredInProgressAttemptsAsync(DateTimeOffset now, CancellationToken ct = default);
+    Task<IReadOnlyList<QuizAttempt>> ListSubmittedQuizAttemptsByCourseAsync(Guid courseId, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<QuizAttempt>>(Array.Empty<QuizAttempt>());
 
     Task<AssignmentSubmission?> GetAssignmentSubmissionAsync(Guid userId, Guid assignmentBlockId, CancellationToken ct = default);
     Task<AssignmentSubmission?> GetAssignmentSubmissionByIdAsync(Guid submissionId, CancellationToken ct = default);
