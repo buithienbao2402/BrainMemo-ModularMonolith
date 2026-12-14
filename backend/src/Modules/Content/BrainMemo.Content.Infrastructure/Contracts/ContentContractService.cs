@@ -720,10 +720,10 @@ public class ContentContractService(
                 qType = parsedType;
             }
 
-            bool allowMultiple = qType == QuestionType.MultipleChoice && (isMultiSelect || item.Options.Count(o => o.IsCorrect) > 1);
+            bool allowMultiple = qType == QuestionType.MultipleChoice && (isMultiSelect || (item.Options?.Count(o => o.IsCorrect) ?? 0) > 1);
             Guid questionId = Guid.NewGuid();
 
-            var options = item.Options.Select(opt => new QuestionOption(
+            var options = (item.Options ?? []).Select(opt => new QuestionOption(
                 id: Guid.NewGuid(),
                 questionId: questionId,
                 position: (ushort)opt.Position,

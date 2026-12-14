@@ -396,6 +396,51 @@ public class GeminiLlmClientTests
         using JsonDocument fcDoc = JsonDocument.Parse(flashcardResult.JsonContent);
         Assert.True(fcDoc.RootElement.GetArrayLength() > 0);
     }
+
+    [Fact]
+    public async Task GenerateJson_TransientServiceUnavailable_RetriesAndSucceeds()
+    {
+        int callCount = 0;
+        var handler = new StubHttpMessageHandler(_ =>
+        {
+            callCount++;
+            if (callCount <= 2)
+            {
+                return new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable)
+                {
+                    Content = new StringContent("{\"error\":{\"message\":\"overloaded\"}}")
+                };
+            }
+
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"[{\\\"stem\\\":\\\"Cau hoi\\\"}]\"}]}}]}")
+            };
+        });
+
+        HttpClient client = new(handler);
+        IConfiguration config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["AI:GeminiApiKey"] = "test-key",
+                ["AI:GeminiModel"] = "gemini-3.5-flash-lite"
+            })
+            .Build();
+
+        GeminiLlmClient llmClient = new(client, config, NullLogger<GeminiLlmClient>.Instance);
+        LlmResult result = await llmClient.GenerateJson("sys", "user", TimeSpan.FromSeconds(15));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(3, callCount);
+        Assert.NotNull(result.JsonContent);
+    }
+
+    private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(responder(request));
+    }
 }
 
 public class AiContractServiceTests

@@ -151,11 +151,11 @@ public sealed class AiJobBackgroundWorker(
                     $"Hãy tạo câu hỏi dạng {requestedType} dựa vào tài liệu và yêu cầu. Trả về mảng JSON các câu hỏi, mỗi câu có cấu trúc: " +
                     "itemNo (số), questionType (chuỗi đúng bằng '" + requestedType + "'), stem (câu hỏi), explanation (giải thích chi tiết), " +
                     "referenceAnswer (đáp án mẫu nếu là tự luận), defaultPoints (1.0), tags (mảng chuỗi), " +
-                    "options (mảng lựa chọn có position, content, matchContent nếu là MATCHING, blankNo nếu là FILL_BLANK, isCorrect true/false).";
+                    "options (mảng rỗng [] nếu là ESSAY/SHORT_ESSAY; hoặc mảng lựa chọn có position, content, matchContent nếu là MATCHING, blankNo nếu là FILL_BLANK, isCorrect true/false).";
 
                 userPrompt = $"Tạo câu hỏi từ tài liệu & yêu cầu sau:\n\n{inputText}\n\nThông số yêu cầu: {job.GenerationParams}";
 
-                LlmResult llmResult = await llmClient.GenerateJson(systemPrompt, userPrompt, TimeSpan.FromSeconds(45), ct);
+                LlmResult llmResult = await llmClient.GenerateJson(systemPrompt, userPrompt, TimeSpan.FromSeconds(75), ct);
                 if (!llmResult.IsSuccess || string.IsNullOrWhiteSpace(llmResult.JsonContent))
                 {
                     job.MarkFailed(llmResult.ErrorMessage ?? "Lỗi gọi LLM sinh câu hỏi.");
@@ -206,7 +206,7 @@ public sealed class AiJobBackgroundWorker(
 
                 userPrompt = $"Tạo flashcards từ tài liệu & yêu cầu sau:\n\n{inputText}\n\nThông số yêu cầu: {job.GenerationParams}";
 
-                LlmResult llmResult = await llmClient.GenerateJson(systemPrompt, userPrompt, TimeSpan.FromSeconds(45), ct);
+                LlmResult llmResult = await llmClient.GenerateJson(systemPrompt, userPrompt, TimeSpan.FromSeconds(75), ct);
                 if (!llmResult.IsSuccess || string.IsNullOrWhiteSpace(llmResult.JsonContent))
                 {
                     job.MarkFailed(llmResult.ErrorMessage ?? "Lỗi gọi LLM sinh flashcard.");
