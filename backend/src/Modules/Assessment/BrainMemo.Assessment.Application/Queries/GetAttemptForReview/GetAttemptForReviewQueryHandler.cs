@@ -1,5 +1,6 @@
 using BrainMemo.Assessment.Application.Abstractions;
 using BrainMemo.Assessment.Application.DTOs;
+using BrainMemo.Assessment.Application.Grading;
 using BrainMemo.Content.Contracts;
 using BrainMemo.Learning.Contracts;
 using BrainMemo.BuildingBlocks.Abstractions.Cqrs;
@@ -10,7 +11,8 @@ namespace BrainMemo.Assessment.Application.Queries.GetAttemptForReview;
 public sealed class GetAttemptForReviewQueryHandler(
     ILearningContract learningContract,
     IContentContract contentContract,
-    IAssessmentRepository repository)
+    IAssessmentRepository repository,
+    IEnumerable<IGradingStrategy>? strategies = null)
     : IQueryHandler<GetAttemptForReviewQuery, AttemptReviewDto>
 {
     public async Task<Result<AttemptReviewDto>> Handle(GetAttemptForReviewQuery request, CancellationToken cancellationToken)
@@ -35,6 +37,19 @@ public sealed class GetAttemptForReviewQueryHandler(
         foreach (var q in attempt.Questions)
         {
             contentDict.TryGetValue(q.QuestionId, out var detail);
+            decimal? pointsEarned = q.PointsEarned;
+            if (!pointsEarned.HasValue && strategies != null)
+            {
+                var strategy = strategies.FirstOrDefault(s => s.CanHandle(q.QuestionType));
+                if (strategy != null)
+                {
+                    var autoRes = strategy.Grade(q);
+                    if (!autoRes.PendingManual)
+                    {
+                        pointsEarned = autoRes.PointsEarned;
+                    }
+                }
+            }
 
             reviewQuestions.Add(new AttemptReviewQuestionDto(
                 QuestionId: q.QuestionId,
@@ -42,7 +57,7 @@ public sealed class GetAttemptForReviewQueryHandler(
                 QuestionType: q.QuestionType,
                 Stem: detail?.Stem ?? $"Câu hỏi {q.Position}",
                 MaxPoints: q.MaxPoints,
-                PointsEarned: q.PointsEarned,
+                PointsEarned: pointsEarned,
                 ReferenceAnswer: detail?.Explanation,
                 StudentAnswerText: q.StudentAnswer?.TextAnswer,
                 StudentSelectedOptionIds: q.StudentAnswer?.SelectedOptionIds,

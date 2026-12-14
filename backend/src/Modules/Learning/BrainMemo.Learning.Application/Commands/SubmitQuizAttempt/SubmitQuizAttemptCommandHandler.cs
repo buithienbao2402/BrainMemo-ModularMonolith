@@ -86,19 +86,24 @@ public sealed class SubmitQuizAttemptCommandHandler : ICommandHandler<SubmitQuiz
         // ==========================================
         // ADR-04: TX2 - Apply grading & complete block
         // ==========================================
+        var answers = await _learningRepository.GetQuizAttemptAnswersAsync(attempt.Id, cancellationToken);
+        foreach (var qg in grading.Questions)
+        {
+            if (!qg.PointsEarned.HasValue)
+            {
+                continue;
+            }
+
+            var ans = answers.FirstOrDefault(a => a.QuestionId == qg.QuestionId);
+            if (ans != null)
+            {
+                ans.SetGrade(qg.PointsEarned.Value, qg.IsCorrect ?? false, now);
+            }
+        }
+
         if (!grading.PendingManual)
         {
             attempt.ApplyGrading(grading.TotalScore, now);
-
-            var answers = await _learningRepository.GetQuizAttemptAnswersAsync(attempt.Id, cancellationToken);
-            foreach (var qg in grading.Questions)
-            {
-                var ans = answers.FirstOrDefault(a => a.QuestionId == qg.QuestionId);
-                if (ans != null)
-                {
-                    ans.SetGrade(qg.PointsEarned ?? 0m, qg.IsCorrect ?? false, now);
-                }
-            }
 
             if (grading.IsPassed == true)
             {

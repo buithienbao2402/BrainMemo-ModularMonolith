@@ -37,9 +37,22 @@ public sealed class GetQuizAttemptQueryHandler : IQueryHandler<GetQuizAttemptQue
 
         var answers = await _learningRepository.GetQuizAttemptAnswersAsync(attempt.Id, cancellationToken);
 
+        List<QuestionSnapshotItem> snapshots = [];
+        try
+        {
+            snapshots = JsonSerializer.Deserialize<List<QuestionSnapshotItem>>(attempt.QuestionSnapshot) ?? [];
+        }
+        catch { }
+
+        bool hasEssayQuestions = snapshots.Any(s =>
+            s.QuestionType.Equals("ESSAY", StringComparison.OrdinalIgnoreCase) ||
+            s.QuestionType.Equals("SHORT_ESSAY", StringComparison.OrdinalIgnoreCase) ||
+            s.QuestionType.Equals("ShortEssay", StringComparison.OrdinalIgnoreCase));
+
         bool maskAnswers = true;
         bool allowReview = true;
-        if (attempt.Status != "IN_PROGRESS")
+        bool waitingForManualGrade = attempt.Status != "GRADED" && hasEssayQuestions;
+        if (attempt.Status != "IN_PROGRESS" && !waitingForManualGrade)
         {
             var quizDefRes = _contentContract.GetPublishedQuizDefinition(attempt.QuizBlockId);
             string resultDisplay = quizDefRes.IsSuccess ? quizDefRes.Value.ResultDisplay : "AFTER_SUBMIT";
@@ -53,13 +66,6 @@ public sealed class GetQuizAttemptQueryHandler : IQueryHandler<GetQuizAttemptQue
                 maskAnswers = false;
             }
         }
-
-        List<QuestionSnapshotItem> snapshots = [];
-        try
-        {
-            snapshots = JsonSerializer.Deserialize<List<QuestionSnapshotItem>>(attempt.QuestionSnapshot) ?? [];
-        }
-        catch { }
 
         var answerDict = answers.ToDictionary(a => a.QuestionId);
         var questions = new List<QuizQuestionDto>();

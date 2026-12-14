@@ -240,7 +240,8 @@ export function QuizResultPage() {
               const studentAnswer = q.studentAnswer;
               const rawPointsEarned = studentAnswer?.pointsEarned;
               const isQuestionPending =
-                rawPointsEarned == null && (isPendingGrading || isEssayType(q.questionType));
+                isPendingGrading || (rawPointsEarned == null && isEssayType(q.questionType));
+              const showSolutions = !isPendingGrading;
               const pointsEarned = rawPointsEarned ?? 0;
               const isFullyCorrect =
                 !isQuestionPending && pointsEarned >= q.maxPoints && q.maxPoints > 0;
@@ -304,7 +305,7 @@ export function QuizResultPage() {
                     <div className="space-y-2 pt-1">
                       {q.options.map((opt, optIdx) => {
                         const isSelectedByStudent = (studentAnswer?.selectedOptionIds ?? []).includes(opt.id);
-                        const isCorrectOption = opt.isCorrect === true;
+                        const isCorrectOption = showSolutions && opt.isCorrect === true;
 
                         return (
                           <div
@@ -312,8 +313,10 @@ export function QuizResultPage() {
                             className={`flex items-start gap-3 p-3 rounded-xl border text-xs sm:text-sm font-medium ${
                               isCorrectOption
                                 ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200 font-semibold'
-                                : isSelectedByStudent
+                                : showSolutions && isSelectedByStudent
                                 ? 'border-rose-500/40 bg-rose-500/10 text-rose-800 dark:text-rose-200'
+                                : isSelectedByStudent
+                                ? 'border-primary/40 bg-primary/5 text-foreground'
                                 : 'border-border/60 bg-muted/10 text-muted-foreground'
                             }`}
                           >
@@ -358,14 +361,16 @@ export function QuizResultPage() {
                                     {studentVal || '(Chưa trả lời)'}
                                   </span>
                                 </div>
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-                                    Đáp án đúng:
-                                  </span>
-                                  <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
-                                    {opt.content}
-                                  </span>
-                                </div>
+                                {showSolutions && (
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                                      Đáp án đúng:
+                                    </span>
+                                    <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                                      {opt.content}
+                                    </span>
+                                  </div>
+                                )}
                               </div>
                             );
                           })
@@ -379,7 +384,7 @@ export function QuizResultPage() {
                               {studentAnswer?.textAnswer || '(Chưa trả lời)'}
                             </p>
                           </div>
-                          {q.referenceAnswer && (
+                          {showSolutions && q.referenceAnswer && (
                             <div className="p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 space-y-1">
                               <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                                 Đáp án đúng:
@@ -415,26 +420,30 @@ export function QuizResultPage() {
                               <div className="font-semibold text-foreground">
                                 {mIdx + 1}. {opt.content}
                               </div>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-muted-foreground">Bạn ghép:</span>
-                                <span
-                                  className={`font-medium ${
-                                    isPairCorrect
-                                      ? 'text-emerald-700 dark:text-emerald-300'
-                                      : 'text-rose-600 dark:text-rose-400'
-                                  }`}
-                                >
-                                  {studentMatch || '(Chưa chọn)'}
-                                </span>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-                                  Đáp án đúng:
-                                </span>
-                                <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
-                                  {expectedMatch || '—'}
-                                </span>
-                              </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-muted-foreground">Bạn ghép:</span>
+                                  <span
+                                    className={`font-medium ${
+                                      !showSolutions
+                                        ? 'text-foreground'
+                                        : isPairCorrect
+                                        ? 'text-emerald-700 dark:text-emerald-300'
+                                        : 'text-rose-600 dark:text-rose-400'
+                                    }`}
+                                  >
+                                    {studentMatch || '(Chưa chọn)'}
+                                  </span>
+                                </div>
+                                {showSolutions && (
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                                      Đáp án đúng:
+                                    </span>
+                                    <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                                      {expectedMatch || '—'}
+                                    </span>
+                                  </div>
+                                )}
                             </div>
                           );
                         })}
@@ -450,7 +459,7 @@ export function QuizResultPage() {
                           {studentAnswer?.textAnswer || '(Chưa làm câu này)'}
                         </p>
                       </div>
-                      {q.referenceAnswer && (
+                      {showSolutions && q.referenceAnswer && (
                         <div className="p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 space-y-1">
                           <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                             Đáp án đúng / Hướng dẫn chấm:
@@ -464,7 +473,7 @@ export function QuizResultPage() {
                   )}
 
                   {/* Explanation Callout */}
-                  {q.explanation && (
+                  {showSolutions && q.explanation && (
                     <div className="p-3.5 rounded-xl border border-border bg-muted/30 text-xs space-y-1">
                       <span className="font-bold text-primary flex items-center gap-1.5">
                         <HelpCircle className="h-3.5 w-3.5" />
