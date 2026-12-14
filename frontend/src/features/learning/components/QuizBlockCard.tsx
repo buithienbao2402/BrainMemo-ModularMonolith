@@ -246,7 +246,9 @@ export function QuizBlockCard({
           <p className="text-sm font-bold text-foreground">
             {latestScoredAttempt
               ? `${latestScoredAttempt.totalScore!.toFixed(1)} / ${latestScoredAttempt.maxScore.toFixed(1)} đ`
-              : 'Chưa có điểm'}
+              : attempts.some((a) => a.status === 'SUBMITTED')
+                ? 'Đang chờ chấm điểm'
+                : 'Chưa có điểm'}
           </p>
         </div>
       </div>
@@ -297,6 +299,10 @@ export function QuizBlockCard({
                         {att.status === 'IN_PROGRESS' ? (
                           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
                             Đang làm
+                          </span>
+                        ) : att.status !== 'GRADED' || att.totalScore == null ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                            <Clock className="h-3 w-3" /> Chờ chấm điểm
                           </span>
                         ) : isPassed ? (
                           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">

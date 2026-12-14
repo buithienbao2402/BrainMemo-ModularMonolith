@@ -121,11 +121,19 @@ public class AssessmentContractService : IAssessmentContract
 
             if (strategy == null)
             {
-                // Fallback default: if essay/unknown treat as manual, otherwise fail
+                // Fallback default: if essay/unknown treat as manual unless already manually graded
                 if (q.QuestionType.Contains("ESSAY", StringComparison.OrdinalIgnoreCase))
                 {
-                    hasManual = true;
-                    questionGrades.Add(new QuestionGrade(q.QuestionId, null, null));
+                    if (q.PointsEarned.HasValue)
+                    {
+                        calculatedTotalScore += q.PointsEarned.Value;
+                        questionGrades.Add(new QuestionGrade(q.QuestionId, q.PointsEarned.Value, q.PointsEarned.Value > 0));
+                    }
+                    else
+                    {
+                        hasManual = true;
+                        questionGrades.Add(new QuestionGrade(q.QuestionId, null, null));
+                    }
                 }
                 else
                 {
@@ -137,8 +145,16 @@ public class AssessmentContractService : IAssessmentContract
             var gradeRes = strategy.Grade(q);
             if (gradeRes.PendingManual)
             {
-                hasManual = true;
-                questionGrades.Add(new QuestionGrade(q.QuestionId, null, null));
+                if (q.PointsEarned.HasValue)
+                {
+                    calculatedTotalScore += q.PointsEarned.Value;
+                    questionGrades.Add(new QuestionGrade(q.QuestionId, q.PointsEarned.Value, q.PointsEarned.Value > 0));
+                }
+                else
+                {
+                    hasManual = true;
+                    questionGrades.Add(new QuestionGrade(q.QuestionId, null, null));
+                }
             }
             else
             {

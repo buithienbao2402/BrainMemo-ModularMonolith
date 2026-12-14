@@ -76,11 +76,16 @@ public sealed class SaveQuizAnswerCommandHandler : ICommandHandler<SaveQuizAnswe
         var quizDefRes = _contentContract.GetPublishedQuizDefinition(attempt.QuizBlockId);
         if (quizDefRes.IsSuccess && quizDefRes.Value.ResultDisplay.Equals("AFTER_EACH_ANSWER", StringComparison.OrdinalIgnoreCase))
         {
-            // Immediate evaluation for AFTER_EACH_ANSWER
+            // Immediate evaluation for AFTER_EACH_ANSWER (only when quiz has no essay questions)
             try
             {
                 var snapshots = JsonSerializer.Deserialize<List<QuestionSnapshotItem>>(attempt.QuestionSnapshot);
-                var snap = snapshots?.FirstOrDefault(s => s.QuestionId == request.QuestionId);
+                bool hasEssay = snapshots?.Any(s =>
+                    s.QuestionType.Equals("ESSAY", StringComparison.OrdinalIgnoreCase) ||
+                    s.QuestionType.Equals("SHORT_ESSAY", StringComparison.OrdinalIgnoreCase) ||
+                    s.QuestionType.Equals("ShortEssay", StringComparison.OrdinalIgnoreCase)) == true;
+
+                var snap = hasEssay ? null : snapshots?.FirstOrDefault(s => s.QuestionId == request.QuestionId);
                 if (snap != null)
                 {
                     var correctIds = snap.Options.Where(o => o.IsCorrect).Select(o => o.Id).ToHashSet();
