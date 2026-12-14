@@ -8,12 +8,14 @@ import {
   Building2,
   Shuffle,
   CheckCircle2,
+  AlertTriangle,
   ArrowUp,
   ArrowDown,
 } from 'lucide-react';
-import { Button, Input } from '@/shared/ui';
+import { Button, Input, useToast } from '@/shared/ui';
 import {
   useQuestionsQuery,
+  useSetQuestionStatusByIdMutation,
   type QuestionItemDto,
   type QuizConfig,
 } from '../../api/contentApi';
@@ -77,8 +79,12 @@ export function QuizQuestionsTab({
   config,
   onChangeConfig,
 }: QuizQuestionsTabProps) {
-  const { data: bankData } = useQuestionsQuery(courseId, { pageSize: 50 });
+  const { pushToast } = useToast();
+  const { data: bankData } = useQuestionsQuery(courseId, { pageSize: 200 });
   const bankQuestions = bankData?.items ?? [];
+  const setStatusMutation = useSetQuestionStatusByIdMutation(courseId);
+
+  const [isActivatingAll, setIsActivatingAll] = useState(false);
 
   const [isBankModalOpen, setIsBankModalOpen] = useState(false);
   const [isRandomModalOpen, setIsRandomModalOpen] = useState(false);
@@ -267,6 +273,67 @@ export function QuizQuestionsTab({
             Mỗi học viên nhận đề, thứ tự được giữ cố định khi tải lại trang nhằm đảm bảo tính công bằng học thuật.
           </span>
         </div>
+
+        {/* Pending DRAFT warning + 1-click READY activation */}
+        {(() => {
+          const draftItems = manualQuestions
+            .map((qItem) => bankQuestions.find((bq) => bq.id === (qItem.questionId || '')))
+            .filter((bq): bq is QuestionItemDto => Boolean(bq && bq.status !== 'READY'));
+
+          if (draftItems.length === 0) return null;
+
+          const handleActivateAllDrafts = async () => {
+            setIsActivatingAll(true);
+            let okCount = 0;
+            let failCount = 0;
+            let firstErr = '';
+            for (const q of draftItems) {
+              try {
+                await setStatusMutation.mutateAsync({ questionId: q.id, status: 'READY' });
+                okCount += 1;
+              } catch (err: any) {
+                failCount += 1;
+                if (!firstErr) {
+                  firstErr = err?.detail || err?.message || 'Thiếu thông tin bắt buộc';
+                }
+              }
+            }
+            setIsActivatingAll(false);
+            if (failCount === 0) {
+              pushToast({
+                title: `Đã kích hoạt ${okCount} câu hỏi sang trạng thái READY`,
+                tone: 'success',
+              });
+            } else {
+              pushToast({
+                title: `Đã kích hoạt ${okCount}/${draftItems.length} câu hỏi`,
+                description: `${failCount} câu chưa đủ điều kiện READY: ${firstErr}`,
+                tone: 'error',
+              });
+            }
+          };
+
+          return (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-600 dark:text-amber-400">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>
+                  Có <strong>{draftItems.length}</strong> câu hỏi đang ở trạng thái Bản nháp (DRAFT) và sẽ chặn đăng tải chương nếu chưa chuyển sang READY.
+                </span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isActivatingAll}
+                onClick={handleActivateAllDrafts}
+                className="h-8 shrink-0 border-amber-500/40 bg-amber-500/15 text-xs font-semibold text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
+              >
+                {isActivatingAll ? 'Đang kích hoạt...' : `Kích hoạt tất cả (${draftItems.length}) sang READY`}
+              </Button>
+            </div>
+          );
+        })()}
       </div>
 
       {/* MANUAL QUESTIONS LIST */}
@@ -316,6 +383,17 @@ export function QuizQuestionsTab({
                       >
                         {typeMeta.label}
                       </span>
+                      {details && (
+                        <span
+                          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
+                            details.status === 'READY'
+                              ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/25'
+                              : 'bg-amber-500/15 text-amber-500 border-amber-500/25'
+                          }`}
+                        >
+                          {details.status === 'READY' ? 'READY' : 'DRAFT'}
+                        </span>
+                      )}
                       {(details?.tags || []).map((tag) => (
                         <span
                           key={tag}

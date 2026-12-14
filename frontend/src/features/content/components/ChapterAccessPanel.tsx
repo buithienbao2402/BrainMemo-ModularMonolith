@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Lock, Unlock, Eye, EyeOff, X, AlertCircle } from 'lucide-react';
 import { Button } from '@/shared/ui';
 
@@ -46,7 +47,7 @@ export function ChapterAccessPanel({
     await onApply(selectedMode, passcode.trim());
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -261,6 +262,7 @@ export function ChapterAccessPanel({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

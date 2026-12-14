@@ -22,12 +22,9 @@ import {
 } from '@/shared/ui';
 import {
   useClos,
-  useCreateClo,
   useComponent,
   useUpsertComponent,
   BloomBadge,
-  CloFormModal,
-  type CloFormData,
 } from '@/features/assessment';
 import { useEnrollmentsQuery } from '@/features/course/api/courseApi';
 import {
@@ -74,13 +71,11 @@ export function QuizOutcomesExceptionsTab({
   const clos = useMemo(() => closData ?? [], [closData]);
   const { data: component } = useComponent(courseId, isBlockSavedInDb ? blockId : '');
   const upsertComponentMutation = useUpsertComponent(courseId, blockId);
-  const createCloMutation = useCreateClo(courseId);
 
   const [cloSelection, setCloSelection] = useState<
     Record<string, { linked: boolean; weight: number }>
   >({});
   const [isCloDirty, setIsCloDirty] = useState(false);
-  const [isCreateCloOpen, setIsCreateCloOpen] = useState(false);
 
   // Sync CLO selections from component when loaded
   useEffect(() => {
@@ -171,18 +166,6 @@ export function QuizOutcomesExceptionsTab({
         tone: 'error',
       });
     }
-  };
-
-  const handleCreateClo = async (data: CloFormData) => {
-    await createCloMutation.mutateAsync({
-      code: data.code,
-      description: data.description,
-      bloomLevelCode: data.bloomLevelCode,
-    });
-    pushToast({
-      title: `Đã tạo chuẩn đầu ra ${data.code}`,
-      tone: 'success',
-    });
   };
 
   // 2. Exceptions Data
@@ -449,16 +432,6 @@ export function QuizOutcomesExceptionsTab({
         {/* Footer */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setIsCreateCloOpen(true)}
-              className="h-9 px-3.5 text-xs gap-1.5"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Thêm liên kết CLO
-            </Button>
             {clos.length > 0 && (
               <Button
                 type="button"
@@ -628,14 +601,6 @@ export function QuizOutcomesExceptionsTab({
           </div>
         )}
       </section>
-
-      {/* CREATE NEW CLO MODAL */}
-      <CloFormModal
-        isOpen={isCreateCloOpen}
-        onClose={() => setIsCreateCloOpen(false)}
-        onSave={handleCreateClo}
-        defaultCode={`CLO${clos.length + 1}`}
-      />
 
       {/* ADD EXCEPTION MODAL */}
       <Dialog open={isAddExceptionOpen} onOpenChange={(open) => !open && setIsAddExceptionOpen(false)}>

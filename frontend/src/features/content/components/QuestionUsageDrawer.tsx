@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   BarChart2,
@@ -52,7 +53,7 @@ export function QuestionUsageDrawer({
   const quizCount = usage?.quizCount ?? quizzes.length;
   const correctRate = usage?.correctRate ?? null;
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs transition-opacity animate-in fade-in-50 duration-200">
       <div
         className="h-full w-full max-w-md sm:max-w-lg bg-card border-l border-border shadow-2xl flex flex-col p-6 animate-in slide-in-from-right duration-200 overflow-hidden text-foreground"
@@ -183,6 +184,7 @@ export function QuestionUsageDrawer({
 
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

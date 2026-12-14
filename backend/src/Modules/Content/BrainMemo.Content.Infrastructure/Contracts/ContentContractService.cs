@@ -3,6 +3,7 @@ using BrainMemo.Content.Contracts;
 using BrainMemo.Content.Contracts.Dtos;
 using BrainMemo.Content.Domain.Entities;
 using BrainMemo.Content.Domain.Enums;
+using BrainMemo.Content.Domain.Services;
 using BrainMemo.Content.Infrastructure.Persistence.Converters;
 using BrainMemo.Course.Contracts;
 using BrainMemo.Course.Contracts.Dtos;
@@ -720,9 +721,28 @@ public class ContentContractService(
             }
 
             bool allowMultiple = qType == QuestionType.MultipleChoice && (isMultiSelect || item.Options.Count(o => o.IsCorrect) > 1);
+            Guid questionId = Guid.NewGuid();
+
+            var options = item.Options.Select(opt => new QuestionOption(
+                id: Guid.NewGuid(),
+                questionId: questionId,
+                position: (ushort)opt.Position,
+                content: opt.Content,
+                matchContent: opt.MatchContent,
+                blankNo: opt.BlankNo.HasValue ? (byte)opt.BlankNo.Value : null,
+                isCorrect: opt.IsCorrect
+            )).ToList();
+
+            var readyValidation = QuestionValidator.ValidateForReady(
+                qType,
+                allowMultiple,
+                item.Stem,
+                item.Explanation,
+                item.ReferenceAnswer,
+                options);
 
             var q = new Question(
-                id: Guid.NewGuid(),
+                id: questionId,
                 bankId: bank.Id,
                 questionType: qType,
                 allowMultiple: allowMultiple,
@@ -731,20 +751,10 @@ public class ContentContractService(
                 referenceAnswer: item.ReferenceAnswer,
                 difficultyCode: 1,
                 defaultPoints: item.DefaultPoints > 0 ? item.DefaultPoints : 1.0m,
-                status: QuestionStatus.Draft,
+                status: readyValidation.IsSuccess ? QuestionStatus.Ready : QuestionStatus.Draft,
                 origin: QuestionOrigin.Ai,
                 aiJobId: aiJobId,
                 aiItemNo: (ushort)item.ItemNo);
-
-            var options = item.Options.Select(opt => new QuestionOption(
-                id: Guid.NewGuid(),
-                questionId: q.Id,
-                position: (ushort)opt.Position,
-                content: opt.Content,
-                matchContent: opt.MatchContent,
-                blankNo: opt.BlankNo.HasValue ? (byte)opt.BlankNo.Value : null,
-                isCorrect: opt.IsCorrect
-            )).ToList();
 
             IReadOnlyList<string> tags = item.Tags is not null && item.Tags.Count > 0 ? item.Tags : ["AI"];
             contentRepository.AddQuestionWithOptionsAndTagsAsync(q, options, tags).GetAwaiter().GetResult();

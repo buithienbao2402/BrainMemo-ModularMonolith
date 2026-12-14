@@ -104,9 +104,16 @@ public sealed class PublishChapterCommandHandler(
                 foreach (QuizQuestion qItem in qq)
                 {
                     Question? q = await contentRepository.GetQuestionByIdAsync(qItem.QuestionId, cancellationToken);
-                    if (q is null || q.Status != QuestionStatus.Ready)
+                    if (q is null)
                     {
-                        errors.Add($"Câu hỏi '{qItem.QuestionId}' trong bài kiểm tra '{qb.Title ?? qb.Id.ToString()}' không tồn tại hoặc chưa ở trạng thái sẵn sàng (READY).");
+                        errors.Add($"Câu hỏi '{qItem.QuestionId}' trong bài kiểm tra '{qb.Title ?? qb.Id.ToString()}' không tồn tại.");
+                    }
+                    else if (q.Status != QuestionStatus.Ready)
+                    {
+                        string stemPreview = string.IsNullOrWhiteSpace(q.Stem)
+                            ? qItem.QuestionId.ToString()
+                            : (q.Stem.Length > 60 ? q.Stem[..60] + "..." : q.Stem);
+                        errors.Add($"Câu hỏi '{stemPreview}' ({q.Status.ToString().ToUpperInvariant()}) trong bài kiểm tra '{qb.Title ?? qb.Id.ToString()}' chưa ở trạng thái sẵn sàng (READY).");
                     }
                 }
 

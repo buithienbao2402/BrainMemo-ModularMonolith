@@ -1,4 +1,5 @@
 import { useState, useEffect, useId } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   Plus,
@@ -14,9 +15,18 @@ import {
   type QuestionOptionItem,
   type UpsertQuestionRequest,
   useCreateQuestionMutation,
+  useSetQuestionStatusByIdMutation,
   useUpdateQuestionMutation,
 } from '../api/contentApi';
 import { Button, Input } from '@/shared/ui';
+
+function resolveEditorQuestionType(q?: QuestionItemDto | null): QuestionType {
+  if (!q) return 'MULTIPLE_CHOICE';
+  if (q.questionType === 'MULTIPLE_CHOICE' && q.allowMultiple) {
+    return 'MULTIPLE_SELECT';
+  }
+  return q.questionType;
+}
 
 interface QuestionEditorModalProps {
   courseId: string;
@@ -36,10 +46,12 @@ export function QuestionEditorModal({
   const titleId = useId();
   const createMutation = useCreateQuestionMutation(courseId);
   const updateMutation = useUpdateQuestionMutation(courseId, question?.id || '');
+  const setStatusMutation = useSetQuestionStatusByIdMutation(courseId);
 
   const [questionType, setQuestionType] = useState<QuestionType>(
-    question?.questionType || 'MULTIPLE_CHOICE'
+    resolveEditorQuestionType(question)
   );
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [stem, setStem] = useState(question?.stem || '');
   const [explanation, setExplanation] = useState(question?.explanation || '');
   const [referenceAnswer, setReferenceAnswer] = useState(question?.referenceAnswer || '');
@@ -56,8 +68,9 @@ export function QuestionEditorModal({
   );
 
   useEffect(() => {
+    setSaveError(null);
     if (question) {
-      setQuestionType(question.questionType);
+      setQuestionType(resolveEditorQuestionType(question));
       setStem(question.stem);
       setExplanation(question.explanation || '');
       setReferenceAnswer(question.referenceAnswer || '');
@@ -97,7 +110,7 @@ export function QuestionEditorModal({
       setOptions([
         { position: 1, content: 'từ điền 1', blankNo: 1, isCorrect: true },
       ]);
-    } else if (newType === 'ESSAY') {
+    } else if (newType === 'ESSAY' || newType === 'SHORT_ESSAY') {
       setOptions([]);
     } else if (options.length === 0) {
       setOptions([
@@ -184,6 +197,20 @@ export function QuestionEditorModal({
       if (options.length === 0 && !referenceAnswer.trim()) {
         return { isValid: false, message: 'Cần ít nhất 1 chỗ trống hoặc đáp án mẫu tham chiếu' };
       }
+    } else if (questionType === 'ESSAY' || questionType === 'SHORT_ESSAY') {
+      if (!referenceAnswer.trim() && !explanation.trim()) {
+        return {
+          isValid: false,
+          message: 'Câu hỏi tự luận cần có đáp án mẫu hoặc giải thích chi tiết để kích hoạt READY',
+        };
+      }
+    }
+
+    if (question && question.status !== 'READY') {
+      return {
+        isValid: true,
+        message: 'Đủ điều kiện kích hoạt READY (hiện là Bản nháp — bấm Cập nhật để chuyển READY)',
+      };
     }
 
     return { isValid: true, message: 'Sẵn sàng kích hoạt (READY)' };
@@ -192,6 +219,7 @@ export function QuestionEditorModal({
   const validation = validate();
 
   const handleSave = async () => {
+    setSaveError(null);
     const tags = tagsInput
       .split(',')
       .map((t) => t.trim())
@@ -199,6 +227,7 @@ export function QuestionEditorModal({
 
     const body: UpsertQuestionRequest = {
       questionType,
+      allowMultiple: questionType === 'MULTIPLE_SELECT',
       stem,
       explanation: explanation.trim() || null,
       referenceAnswer: referenceAnswer.trim() || null,
@@ -208,17 +237,33 @@ export function QuestionEditorModal({
       options,
     };
 
-    if (question) {
-      await updateMutation.mutateAsync(body);
-    } else {
-      await createMutation.mutateAsync(body);
+    try {
+      if (question) {
+        const saved = await updateMutation.mutateAsync(body);
+        const targetId = saved?.id || question.id;
+        if (validation.isValid && question.status !== 'READY' && targetId) {
+          await setStatusMutation.mutateAsync({ questionId: targetId, status: 'READY' });
+        }
+      } else {
+        const created = await createMutation.mutateAsync(body);
+        if (validation.isValid && created?.id) {
+          await setStatusMutation.mutateAsync({ questionId: created.id, status: 'READY' });
+        }
+      }
+      onClose();
+    } catch (err: any) {
+      setSaveError(
+        err?.detail || err?.message || 'Không thể lưu hoặc kích hoạt câu hỏi. Vui lòng thử lại.'
+      );
     }
-    onClose();
   };
 
   if (!isOpen) return null;
 
-  return (
+  const isSaving =
+    createMutation.isPending || updateMutation.isPending || setStatusMutation.isPending;
+
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto"
       role="dialog"
@@ -298,7 +343,8 @@ export function QuestionEditorModal({
                 <option value="TRUE_FALSE">Đúng / Sai</option>
                 <option value="FILL_BLANK">Điền vào chỗ trống</option>
                 <option value="MATCHING">Ghép cặp tương ứng</option>
-                <option value="ESSAY">Tự luận / Trả lời ngắn</option>
+                <option value="SHORT_ESSAY">Tự luận ngắn</option>
+                <option value="ESSAY">Tự luận dài / Tự luận</option>
               </select>
             </div>
 
@@ -347,7 +393,7 @@ export function QuestionEditorModal({
           </div>
 
           {/* Question-Type Specific Options */}
-          {questionType === 'ESSAY' ? (
+          {questionType === 'ESSAY' || questionType === 'SHORT_ESSAY' ? (
             <div>
               <label className="text-xs font-semibold text-foreground mb-1 block">
                 Gợi ý đáp án / Hướng dẫn chấm (Reference Answer)
@@ -525,20 +571,28 @@ export function QuestionEditorModal({
           </div>
         </div>
 
+        {/* Error message if save/activation fails */}
+        {saveError && (
+          <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
+            {saveError}
+          </div>
+        )}
+
         {/* Footer */}
         <div className="flex items-center justify-end gap-3 border-t border-border pt-4">
-          <Button variant="secondary" onClick={onClose} disabled={createMutation.isPending || updateMutation.isPending}>
+          <Button variant="secondary" onClick={onClose} disabled={isSaving}>
             Hủy
           </Button>
           <Button
             variant="primary"
             onClick={handleSave}
-            disabled={!validation.isValid || createMutation.isPending || updateMutation.isPending}
+            disabled={!validation.isValid || isSaving}
           >
-            {createMutation.isPending || updateMutation.isPending ? 'Đang lưu...' : question ? 'Cập nhật câu hỏi' : 'Lưu câu hỏi'}
+            {isSaving ? 'Đang lưu...' : question ? 'Cập nhật câu hỏi' : 'Lưu câu hỏi'}
           </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

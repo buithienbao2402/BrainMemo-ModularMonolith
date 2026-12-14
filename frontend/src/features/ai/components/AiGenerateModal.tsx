@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Sparkles,
   BookOpen,
@@ -334,7 +335,7 @@ export function AiGenerateModal({
   const remaining = quota?.remaining ?? 18;
   const limit = quota?.limit ?? 20;
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/70 backdrop-blur-sm animate-in fade-in duration-150"
       role="dialog"
@@ -954,6 +955,7 @@ export function AiGenerateModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

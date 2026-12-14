@@ -4,6 +4,7 @@ using BrainMemo.Content.Application.Abstractions;
 using BrainMemo.Content.Application.DTOs;
 using BrainMemo.Content.Domain.Entities;
 using BrainMemo.Content.Domain.Enums;
+using BrainMemo.Content.Domain.Services;
 using BrainMemo.Course.Contracts;
 using BrainMemo.Course.Contracts.Dtos;
 using BrainMemo.Course.Contracts.Enums;
@@ -119,6 +120,14 @@ public sealed class ImportQuestionsCommandHandler(
                 }
             }
 
+            var readyValidation = QuestionValidator.ValidateForReady(
+                questionType,
+                allowMultiple,
+                stem,
+                explanation,
+                referenceAnswer,
+                options);
+
             var question = new Question(
                 questionId,
                 bank.Id,
@@ -129,7 +138,7 @@ public sealed class ImportQuestionsCommandHandler(
                 referenceAnswer,
                 difficultyCode,
                 defaultPoints,
-                QuestionStatus.Draft,
+                readyValidation.IsSuccess ? QuestionStatus.Ready : QuestionStatus.Draft,
                 QuestionOrigin.Manual);
 
             await contentRepository.AddQuestionWithOptionsAndTagsAsync(question, options, tags, cancellationToken);

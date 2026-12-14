@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   Eye,
@@ -56,7 +57,7 @@ export function ChapterPreviewModal({
     setFlippedCards({ ...flippedCards, [blockId]: !flippedCards[blockId] });
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -374,6 +375,7 @@ export function ChapterPreviewModal({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
