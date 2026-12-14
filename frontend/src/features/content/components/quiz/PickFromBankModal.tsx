@@ -25,6 +25,13 @@ const QUESTION_TYPE_GROUPS = [
   { id: 'ESSAY', label: 'Tự luận', types: ['SHORT_ESSAY', 'ESSAY'] },
 ] as const;
 
+function getEffectiveQuestionType(q: QuestionItemDto): string {
+  if (q.questionType === 'MULTIPLE_CHOICE' && q.allowMultiple) {
+    return 'MULTIPLE_SELECT';
+  }
+  return q.questionType;
+}
+
 function getDifficultyLabel(code?: number | null): string {
   switch (code) {
     case 1:
@@ -88,7 +95,7 @@ export function PickFromBankModal({
       if (difficultyFilter !== null && q.difficultyCode !== difficultyFilter) {
         return false;
       }
-      if (allowedTypesSet && !allowedTypesSet.has(q.questionType)) {
+      if (allowedTypesSet && !allowedTypesSet.has(getEffectiveQuestionType(q))) {
         return false;
       }
       return true;

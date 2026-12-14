@@ -342,7 +342,11 @@ export function QuizQuestionsTab({
           {manualQuestions.map((qItem, idx) => {
             const qId = qItem.questionId || '';
             const details = bankQuestions.find((bq) => bq.id === qId);
-            const typeMeta = getQuestionTypeMeta(details?.questionType);
+            const effectiveType =
+              details?.questionType === 'MULTIPLE_CHOICE' && details?.allowMultiple
+                ? 'MULTIPLE_SELECT'
+                : details?.questionType;
+            const typeMeta = getQuestionTypeMeta(effectiveType);
             const indexLabel = String(idx + 1).padStart(2, '0');
 
             return (
