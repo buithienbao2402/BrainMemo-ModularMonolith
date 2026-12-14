@@ -12,6 +12,7 @@ import { QuestionUsageDrawer } from '../components/QuestionUsageDrawer';
 import { AssignmentBlockEditor } from '../components/AssignmentBlockEditor';
 import { FlashcardBlockEditor } from '../components/FlashcardBlockEditor';
 import { QuestionBlockEditor } from '../components/QuestionBlockEditor';
+import { PickFromBankModal } from '../components/quiz/PickFromBankModal';
 
 function renderWithClient(ui: React.ReactElement) {
   const queryClient = new QueryClient({
@@ -311,5 +312,56 @@ describe('T-S7-FE-01: Question Bank & Quiz Authoring Suite', () => {
     // Trigger add question below
     await user.click(screen.getByRole('button', { name: /Thêm câu hỏi/i }));
     expect(handleAddBelow).toHaveBeenCalledTimes(1);
+  });
+
+  it('PickFromBankModal: distinguishes single-choice MULTIPLE_CHOICE and allowMultiple multi-select questions', async () => {
+    const user = userEvent.setup();
+    renderWithClient(
+      <PickFromBankModal
+        isOpen={true}
+        onClose={vi.fn()}
+        existingQuestionIds={[]}
+        onAddQuestions={vi.fn()}
+        bankQuestions={[
+          {
+            id: 'q-single',
+            courseId: 'test-course-id',
+            questionType: 'MULTIPLE_CHOICE',
+            allowMultiple: false,
+            stem: 'Câu 1 đáp án',
+            defaultPoints: 1,
+            status: 'READY',
+            origin: 'MANUAL',
+            createdAt: '',
+            updatedAt: '',
+            tags: [],
+            options: [],
+          },
+          {
+            id: 'q-multi',
+            courseId: 'test-course-id',
+            questionType: 'MULTIPLE_CHOICE',
+            allowMultiple: true,
+            stem: 'Câu nhiều đáp án',
+            defaultPoints: 1,
+            status: 'READY',
+            origin: 'MANUAL',
+            createdAt: '',
+            updatedAt: '',
+            tags: [],
+            options: [],
+          },
+        ]}
+      />
+    );
+
+    await user.click(screen.getByRole('checkbox', { name: 'Nhiều đáp án' }));
+    expect(screen.getByText('Câu nhiều đáp án')).toBeInTheDocument();
+    expect(screen.queryByText('Câu 1 đáp án')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('checkbox', { name: 'Nhiều đáp án' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Trắc nghiệm 1 đáp án' }));
+    expect(screen.getByText('Câu 1 đáp án')).toBeInTheDocument();
+    expect(screen.queryByText('Câu nhiều đáp án')).not.toBeInTheDocument();
   });
 });
