@@ -87,10 +87,10 @@ export function ChapterVersionsModal({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-foreground">
               <History className="h-5 w-5 text-primary" />
-              <span>Lịch sử phiên bản chương (SCR-CNT-03)</span>
+              <span>Lịch sử phiên bản chương</span>
             </DialogTitle>
             <DialogDescription>
-              Xem lại các bản lưu trước đây và khôi phục nội dung về bản nháp làm việc (FR-CNT-17).
+              Xem lại các bản lưu trước đây và khôi phục nội dung về bản nháp làm việc.
             </DialogDescription>
           </DialogHeader>
 
