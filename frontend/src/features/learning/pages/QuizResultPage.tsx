@@ -80,11 +80,14 @@ export function QuizResultPage() {
   const percent = maxScore > 0 ? Math.round((totalScore / maxScore) * 100) : 0;
   const isPassed = percent >= 70; // Pass threshold default
 
-  const hasPendingEssay = questions.some(
-    (q) => isEssayType(q.questionType) && q.studentAnswer?.pointsEarned == null
-  );
-  const isPendingGrading =
-    attempt.status !== 'GRADED' || hasPendingEssay || attempt.totalScore == null;
+  const isGraded = attempt.status === 'GRADED';
+  const hasPendingEssay =
+    !isGraded &&
+    questions.some(
+      (q) => isEssayType(q.questionType) && q.studentAnswer?.pointsEarned == null
+    );
+  const isPendingGrading = !isGraded || hasPendingEssay;
+  const isScoreWithheld = isGraded && attempt.totalScore == null;
 
   return (
     <div className="min-h-screen bg-muted/20 py-8 px-4 sm:px-6">
@@ -114,14 +117,14 @@ export function QuizResultPage() {
         <div className="rounded-3xl border border-border bg-card p-6 sm:p-8 shadow-sm text-center space-y-5">
           <div
             className={`h-20 w-20 rounded-full flex items-center justify-center mx-auto transition-transform ${
-              isPendingGrading
+              isPendingGrading || isScoreWithheld
                 ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
                 : isPassed
                 ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
                 : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
             }`}
           >
-            {isPendingGrading ? (
+            {isPendingGrading || isScoreWithheld ? (
               <Clock className="h-10 w-10" />
             ) : isPassed ? (
               <Award className="h-10 w-10" />
@@ -134,6 +137,8 @@ export function QuizResultPage() {
             <h1 className="text-2xl sm:text-3xl font-extrabold text-foreground">
               {isPendingGrading
                 ? 'Bài làm đang chờ chấm điểm'
+                : isScoreWithheld
+                ? 'Đã hoàn thành bài kiểm tra'
                 : isPassed
                 ? 'Chúc mừng! Bạn đã ĐẠT'
                 : 'Bạn chưa đạt yêu cầu'}
@@ -141,6 +146,8 @@ export function QuizResultPage() {
             <p className="text-xs sm:text-sm text-muted-foreground max-w-md mx-auto">
               {isPendingGrading
                 ? 'Bài thi có câu tự luận hoặc đang chờ giảng viên chấm điểm. Điểm số chính thức và kết quả Đạt/Chưa đạt sẽ được cập nhật sau khi hoàn tất.'
+                : isScoreWithheld
+                ? 'Điểm số và đáp án chi tiết sẽ được công bố sau khi hết thời hạn làm bài kiểm tra.'
                 : isPassed
                 ? 'Bạn đã hoàn thành xuất sắc bài kiểm tra và đạt yêu cầu kiến thức của chương học.'
                 : 'Hãy xem lại đáp án và lời giải chi tiết bên dưới để ôn tập kiến thức trước khi làm lại nhé.'}
@@ -148,10 +155,10 @@ export function QuizResultPage() {
           </div>
 
           {/* Score Badge */}
-          {isPendingGrading ? (
+          {isPendingGrading || isScoreWithheld ? (
             <div className="inline-flex items-baseline gap-2 bg-amber-500/10 border border-amber-500/30 px-6 py-3 rounded-2xl">
               <span className="text-lg sm:text-xl font-extrabold text-amber-600 dark:text-amber-400">
-                Đang chờ chấm điểm
+                {isPendingGrading ? 'Đang chờ chấm điểm' : 'Chờ công bố điểm'}
               </span>
               <span className="text-xs sm:text-sm font-semibold text-muted-foreground">
                 / {maxScore.toFixed(1)} điểm tối đa
@@ -230,6 +237,8 @@ export function QuizResultPage() {
             <span className="text-xs text-muted-foreground">
               {isPendingGrading
                 ? 'Điểm: Đang chờ chấm'
+                : isScoreWithheld
+                ? 'Điểm: Chờ công bố'
                 : `Điểm đạt: ${totalScore.toFixed(1)} / ${maxScore.toFixed(1)}`}
             </span>
           </div>
@@ -240,8 +249,13 @@ export function QuizResultPage() {
               const studentAnswer = q.studentAnswer;
               const rawPointsEarned = studentAnswer?.pointsEarned;
               const isQuestionPending =
-                isPendingGrading || (rawPointsEarned == null && isEssayType(q.questionType));
-              const showSolutions = !isPendingGrading;
+                isPendingGrading || (!isGraded && rawPointsEarned == null && isEssayType(q.questionType));
+              const hasAnswerKeys =
+                q.options.some((o) => o.isCorrect != null) ||
+                q.referenceAnswer != null ||
+                studentAnswer?.isCorrect != null ||
+                rawPointsEarned != null;
+              const showSolutions = !isPendingGrading && !isScoreWithheld && hasAnswerKeys;
               const pointsEarned = rawPointsEarned ?? 0;
               const isFullyCorrect =
                 !isQuestionPending && pointsEarned >= q.maxPoints && q.maxPoints > 0;

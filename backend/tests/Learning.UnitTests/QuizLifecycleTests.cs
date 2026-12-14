@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BrainMemo.Assessment.Contracts;
 using BrainMemo.Content.Contracts;
 using BrainMemo.Content.Contracts.Dtos;
@@ -336,5 +337,68 @@ public class QuizLifecycleTests
         var updatedAttempt = await repo.GetQuizAttemptByIdAsync(attempt.Id);
         Assert.Equal("SUBMITTED", updatedAttempt!.Status);
         Assert.Null(updatedAttempt.TotalScore);
+    }
+
+    [Fact]
+    public async Task GetQuizAttempt_GradedAttempt_WithUnspacedResultDisplayAndBlankEssay_ReturnsTotalScoreAndAnswerGrade()
+    {
+        using var db = CreateInMemoryDbContext();
+        var repo = new LearningRepository(db);
+
+        var courseId = Guid.NewGuid();
+        var blockId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var mcqId = Guid.NewGuid();
+        var essayId = Guid.NewGuid();
+        var optCorrectId = Guid.NewGuid();
+
+        var snapshots = new List<QuestionSnapshotItem>
+        {
+            new(mcqId, 1, "MULTIPLE_CHOICE", false, 5m, "MCQ stem", "Giải thích", null, new[]
+            {
+                new QuestionSnapshotOption(optCorrectId, 1, "Đúng", null, null, true)
+            }),
+            new(essayId, 2, "ESSAY", false, 5m, "Essay stem", null, "Đáp án tham khảo", Array.Empty<QuestionSnapshotOption>())
+        };
+
+        var attempt = new QuizAttempt(
+            Guid.NewGuid(),
+            userId,
+            courseId,
+            blockId,
+            1,
+            DateTimeOffset.UtcNow.AddMinutes(30),
+            10m,
+            JsonSerializer.Serialize(snapshots));
+
+        attempt.Submit(DateTimeOffset.UtcNow, autoSubmitted: false);
+        attempt.ApplyGrading(5m, DateTimeOffset.UtcNow);
+
+        var mcqAnswer = new QuizAttemptAnswer(Guid.NewGuid(), attempt.Id, mcqId, 1, 5m);
+        mcqAnswer.SaveAnswer(JsonSerializer.Serialize(new { SelectedOptionIds = new[] { optCorrectId } }), DateTimeOffset.UtcNow);
+        mcqAnswer.SetGrade(5m, true, DateTimeOffset.UtcNow);
+
+        // Blank essay question graded manually as 0 points
+        var essayAnswer = new QuizAttemptAnswer(Guid.NewGuid(), attempt.Id, essayId, 2, 5m);
+        essayAnswer.SetGrade(0m, false, DateTimeOffset.UtcNow, Guid.NewGuid());
+
+        await repo.AddQuizAttemptWithAnswersAsync(attempt, new[] { mcqAnswer, essayAnswer });
+        await repo.SaveChangesAsync();
+
+        var contentContract = new FakeContentContract
+        {
+            // Simulate enum.ToString().ToUpperInvariant() without underscores
+            QuizDef = new QuizDefinitionDto(blockId, 50m, false, "AFTERSUBMIT", 30, 3, false, false)
+        };
+
+        var handler = new GetQuizAttemptQueryHandler(repo, contentContract);
+        var res = await handler.Handle(new GetQuizAttemptQuery(attempt.Id, userId), CancellationToken.None);
+
+        Assert.True(res.IsSuccess);
+        Assert.Equal("GRADED", res.Value.Status);
+        Assert.Equal(5m, res.Value.TotalScore);
+        var essayQuestion = res.Value.Questions.Single(q => q.Id == essayId);
+        Assert.NotNull(essayQuestion.StudentAnswer);
+        Assert.Equal(0m, essayQuestion.StudentAnswer!.PointsEarned);
     }
 }

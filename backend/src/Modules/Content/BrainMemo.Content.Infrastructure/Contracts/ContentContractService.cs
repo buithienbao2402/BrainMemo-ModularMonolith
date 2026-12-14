@@ -325,7 +325,7 @@ public class ContentContractService(
             quizBlockId,
             qc.PassScore,
             !string.IsNullOrEmpty(qc.PasswordHash),
-            qc.ResultDisplay.ToString().ToUpperInvariant(),
+            BrainMemo.Content.Application.Common.ChapterDetailMapper.FormatQuizResultDisplay(qc.ResultDisplay),
             qc.TimeLimitMinutes,
             qc.MaxAttempts,
             qc.ShuffleQuestions,

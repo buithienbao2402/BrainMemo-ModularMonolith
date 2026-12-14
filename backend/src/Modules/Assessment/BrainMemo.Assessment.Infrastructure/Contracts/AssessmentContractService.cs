@@ -117,6 +117,16 @@ public class AssessmentContractService : IAssessmentContract
         foreach (var q in attempt.Questions)
         {
             totalMaxScore += q.MaxPoints;
+
+            // Preserve explicit manual grades set by an instructor/admin (e.g., overriding an MCQ or grading an essay).
+            if (q.GradedByUserId.HasValue && q.PointsEarned.HasValue)
+            {
+                decimal manualPoints = q.PointsEarned.Value;
+                calculatedTotalScore += manualPoints;
+                questionGrades.Add(new QuestionGrade(q.QuestionId, manualPoints, manualPoints > 0m));
+                continue;
+            }
+
             var strategy = _strategies.FirstOrDefault(s => s.CanHandle(q.QuestionType));
 
             if (strategy == null)
