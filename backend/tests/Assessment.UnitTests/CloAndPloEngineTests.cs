@@ -1,4 +1,5 @@
 using BrainMemo.Assessment.Application.Abstractions;
+using BrainMemo.Assessment.Application.Commands.UpsertComponent;
 using BrainMemo.Assessment.Application.DTOs;
 using BrainMemo.Assessment.Application.Outcomes.Commands.CreateClo;
 using BrainMemo.Assessment.Application.Outcomes.Commands.CreatePlo;
@@ -229,8 +230,11 @@ public class CloAndPloEngineTests
 
     private class FakeContentContract : IContentContract
     {
+        public Func<Guid, Guid, AssessableBlockDto?>? SingleBlockResolver { get; set; }
         public Result<IReadOnlyList<AssessableBlockDto>> GetAssessableBlocks(Guid courseId) =>
             Result.Success<IReadOnlyList<AssessableBlockDto>>([]);
+        public Result<AssessableBlockDto?> GetAssessableBlockById(Guid courseId, Guid blockId) =>
+            Result.Success(SingleBlockResolver?.Invoke(courseId, blockId));
         public Result<AssignmentDefinitionDto> GetAssignmentDefinition(Guid assignmentBlockId) =>
             Result.Failure<AssignmentDefinitionDto>(Error.NotFound("Not found"));
         public Result<IReadOnlyList<ChapterInfoDto>> GetChapterInfo(IReadOnlyList<Guid> chapterIds) => throw new NotImplementedException();
@@ -427,5 +431,34 @@ public class CloAndPloEngineTests
         Assert.Contains("Quiz 1", csv);
         Assert.Contains("Điểm tổng kết", csv);
         Assert.Contains("9.5", csv);
+    }
+
+    [Fact]
+    public async Task UpsertComponent_WhenBlockMaxScoreIsZero_DefaultsMaxScoreAboveZeroAndSavesCloWeights()
+    {
+        var repo = new FakeAssessmentRepo();
+        var courseId = Guid.NewGuid();
+        var blockId = Guid.NewGuid();
+        var clo1 = new Clo(Guid.NewGuid(), courseId, "CLO1", "Desc 1", "C2");
+        var clo2 = new Clo(Guid.NewGuid(), courseId, "CLO2", "Desc 2", "C3");
+        repo.Clos.AddRange([clo1, clo2]);
+
+        var contentContract = new FakeContentContract
+        {
+            SingleBlockResolver = (cId, bId) => new AssessableBlockDto(bId, cId, Guid.NewGuid(), "QUIZ", "Wow", 0m),
+        };
+
+        var handler = new UpsertComponentCommandHandler(repo, contentContract);
+        var result = await handler.Handle(
+            new UpsertComponentCommand(
+                courseId,
+                blockId,
+                0m,
+                [new ComponentCloWeightDto(clo1.Id, 25m), new ComponentCloWeightDto(clo2.Id, 75m)]),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.True(result.Value.MaxScore > 0m);
+        Assert.Equal(2, repo.OutcomeWeights.Count);
     }
 }

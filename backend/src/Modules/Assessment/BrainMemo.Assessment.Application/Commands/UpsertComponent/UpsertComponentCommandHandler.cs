@@ -38,7 +38,11 @@ public sealed class UpsertComponentCommandHandler(
             return Result.Failure<ComponentDto>(Error.NotFound("Khối học này không tồn tại hoặc không phải là thành phần đánh giá."));
         }
 
-        decimal maxScore = block.MaxScore ?? 10m;
+        decimal maxScore = block.MaxScore is > 0m ? block.MaxScore.Value : 10m;
+        if (maxScore > 9999.99m)
+        {
+            maxScore = 9999.99m;
+        }
         string sourceKind = block.BlockType.ToUpperInvariant();
         string safeTitle = string.IsNullOrWhiteSpace(block.Title)
             ? "Thành phần đánh giá"
