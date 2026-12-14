@@ -7,4 +7,5 @@ public sealed record ListGradingQueueQuery(
     Guid CourseId,
     string? Kind,
     int Page = 1,
-    int PageSize = 20) : IQuery<IReadOnlyList<GradingQueueItemDto>>;
+    int PageSize = 20,
+    string? Status = null) : IQuery<IReadOnlyList<GradingQueueItemDto>>;

@@ -1244,6 +1244,7 @@ export function ChapterEditorPage() {
 
   // Publish Chapter
   const handlePublish = async () => {
+    if (isPublishing || isSavingDraftRef.current) return;
     let targetId = chapterId;
     if (isDirty || isNewMode) {
       const savedId = await handleSaveDraft(undefined, { silentToast: true });

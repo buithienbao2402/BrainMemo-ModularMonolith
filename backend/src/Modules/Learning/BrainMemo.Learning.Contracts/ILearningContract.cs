@@ -18,4 +18,6 @@ public interface ILearningContract
     Result SoftDeleteComment(Guid commentId, Guid actorAdminId);
     Result RestoreComment(Guid commentId, Guid actorAdminId);
     Result<CourseLearningStatsDto> GetCourseLearningStats(Guid courseId);
+    Result<IReadOnlyList<SubmittedWorkItemDto>> ListSubmittedWorkForGrading(Guid courseId) =>
+        Result.Success<IReadOnlyList<SubmittedWorkItemDto>>(Array.Empty<SubmittedWorkItemDto>());
 }

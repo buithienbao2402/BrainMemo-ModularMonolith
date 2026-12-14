@@ -125,3 +125,10 @@ public sealed record CourseEnrollmentSummaryDto(
     int InvitedCount,
     int LeftCount,
     int RemovedCount);
+
+public sealed record SubmittedWorkItemDto(
+    string Kind,
+    Guid SourceId,
+    Guid UserId,
+    Guid BlockId,
+    DateTimeOffset SubmittedAt);

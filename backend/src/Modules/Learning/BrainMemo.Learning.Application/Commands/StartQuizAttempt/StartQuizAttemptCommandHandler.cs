@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BrainMemo.Assessment.Contracts;
 using BrainMemo.BuildingBlocks.Abstractions.Cqrs;
 using BrainMemo.BuildingBlocks.Abstractions.Outbox;
 using BrainMemo.Content.Contracts;
@@ -35,18 +36,21 @@ public sealed class StartQuizAttemptCommandHandler : ICommandHandler<StartQuizAt
     private readonly ILearningRepository _learningRepository;
     private readonly IContentContract _contentContract;
     private readonly IOutboxWriter? _outboxWriter;
+    private readonly IAssessmentContract? _assessmentContract;
     private readonly ILogger<StartQuizAttemptCommandHandler> _logger;
 
     public StartQuizAttemptCommandHandler(
         ILearningRepository learningRepository,
         IContentContract contentContract,
         ILogger<StartQuizAttemptCommandHandler> logger,
-        IOutboxWriter? outboxWriter = null)
+        IOutboxWriter? outboxWriter = null,
+        IAssessmentContract? assessmentContract = null)
     {
         _learningRepository = learningRepository;
         _contentContract = contentContract;
         _logger = logger;
         _outboxWriter = outboxWriter;
+        _assessmentContract = assessmentContract;
     }
 
     public async Task<Result<QuizAttemptDto>> Handle(StartQuizAttemptCommand request, CancellationToken cancellationToken)
@@ -63,9 +67,22 @@ public sealed class StartQuizAttemptCommandHandler : ICommandHandler<StartQuizAt
             }
             else
             {
-                // Auto-submit expired attempt
+                // Auto-submit expired attempt and notify Assessment
                 activeAttempt.Submit(now, autoSubmitted: true);
                 await _learningRepository.SaveChangesAsync(cancellationToken);
+                try
+                {
+                    var gradeRes = _assessmentContract?.GradeQuizAttempt(activeAttempt.Id);
+                    if (gradeRes is { IsSuccess: true, Value: { PendingManual: false } grading })
+                    {
+                        activeAttempt.ApplyGrading(grading.TotalScore, now);
+                        await _learningRepository.SaveChangesAsync(cancellationToken);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to grade expired quiz attempt {AttemptId}", activeAttempt.Id);
+                }
             }
         }
 

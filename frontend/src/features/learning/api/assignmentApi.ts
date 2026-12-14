@@ -55,7 +55,7 @@ export function useSaveAssignmentDraft(courseId: string, blockId: string) {
   return useMutation({
     mutationFn: async (payload: SubmissionUpsertDto): Promise<SubmissionDto> => {
       return unwrapApi(
-        (apiClient as any).PUT('/courses/{courseId}/assignments/{blockId}/submission/draft', {
+        (apiClient as any).PUT('/courses/{courseId}/assignments/{blockId}/submission', {
           params: { path: { courseId, blockId } },
           body: payload,
         }),
@@ -90,6 +90,9 @@ export function useSubmitAssignment(courseId: string, blockId: string) {
       });
       queryClient.invalidateQueries({
         queryKey: queryKeys.assessment.gradebookMe(courseId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.assessment.all,
       });
     },
   });

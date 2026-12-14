@@ -191,7 +191,7 @@ public class AssessmentRepository : IAssessmentRepository
         }
 
         return await query
-            .OrderBy(g => g.CreatedAt)
+            .OrderByDescending(g => g.CreatedAt)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(ct);

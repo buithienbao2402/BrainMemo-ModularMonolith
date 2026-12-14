@@ -31,43 +31,62 @@ export function GradingQueuePage() {
   const pageSize = 20;
 
   const { data: course } = useCourseQuery(courseId);
-  const { data: queueItems = [], isLoading, error } = useGradingQueue(courseId);
+  const { data: queueItems = [], isLoading, error } = useGradingQueue(
+    courseId,
+    undefined,
+    1,
+    100,
+    'ALL'
+  );
   const { data: gradebookList = [] } = useCourseGradebook(courseId);
 
   const courseTitle = course?.name || 'Khóa học';
 
   // Map API items into display structure
-  const allDisplayItems = queueItems.map((item: GradingQueueItemDto) => ({
-    id: item.sourceId,
-    kind: item.kind,
-    sourceId: item.sourceId,
-    learner: {
-      id: item.learner.id,
-      displayName: item.learner.displayName,
-      email: item.learner.email || '',
-      initials: item.learner.displayName
-        .split(' ')
+  const allDisplayItems = queueItems.map((item: GradingQueueItemDto) => {
+    const cleanName = (item.learner.displayName || '').trim() || `Học viên ${item.learner.id.slice(0, 8)}`;
+    const initials =
+      cleanName
+        .split(/\s+/)
+        .filter(Boolean)
         .map((w) => w[0])
         .slice(-2)
         .join('')
-        .toUpperCase(),
-    },
-    assignmentTitle: item.blockTitle,
-    submittedTime: item.submittedAt
-      ? new Date(item.submittedAt).toLocaleString('vi-VN', {
-          day: '2-digit',
-          month: '2-digit',
-          year: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-        })
-      : 'Vừa xong',
-    isLate: false,
-    lateLabel: 'Đúng hạn',
-    status: 'PENDING' as const,
-    score: '--',
-    maxScore: 10,
-  }));
+        .toUpperCase() || 'HV';
+
+    return {
+      id: item.sourceId,
+      kind: item.kind,
+      sourceId: item.sourceId,
+      learner: {
+        id: item.learner.id,
+        displayName: cleanName,
+        email: item.learner.email || '',
+        initials,
+      },
+      assignmentTitle: item.blockTitle,
+      submittedTime: item.submittedAt
+        ? new Date(item.submittedAt).toLocaleString('vi-VN', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+        : 'Vừa xong',
+      isLate: false,
+      lateLabel: 'Đúng hạn',
+      status: (item.isFullyGraded ? 'GRADED' : 'PENDING') as 'PENDING' | 'GRADED',
+      score:
+        item.score != null && Number.isFinite(Number(item.score))
+          ? Number(item.score).toFixed(1).replace(/\.0$/, '')
+          : '--',
+      maxScore:
+        item.maxScore != null && Number(item.maxScore) > 0
+          ? Number(item.maxScore)
+          : 10,
+    };
+  });
 
   const assignmentOptions = Array.from(
     new Set(allDisplayItems.map((item) => item.assignmentTitle).filter(Boolean))
@@ -385,17 +404,30 @@ export function GradingQueuePage() {
 
                     {/* Trạng thái */}
                     <td className="py-3.5 px-4">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                        <span>Chờ chấm</span>
-                      </span>
+                      {item.status === 'GRADED' ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                          <span>Đã chấm</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                          <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                          <span>Chờ chấm</span>
+                        </span>
+                      )}
                     </td>
 
                     {/* Điểm số */}
                     <td className="py-3.5 px-4 text-center">
-                      <div className="text-xs font-semibold text-muted-foreground font-mono">
-                        <span>--</span>
-                        <span className="text-[10px] text-muted-foreground/70 block">/ 10</span>
+                      <div
+                        className={`text-xs font-semibold font-mono ${
+                          item.status === 'GRADED' ? 'text-foreground' : 'text-muted-foreground'
+                        }`}
+                      >
+                        <span>{item.score}</span>
+                        <span className="text-[10px] text-muted-foreground/70 block">
+                          / {item.maxScore}
+                        </span>
                       </div>
                     </td>
 
@@ -403,10 +435,14 @@ export function GradingQueuePage() {
                     <td className="py-3.5 px-4 text-right">
                       <Link
                         to={`/courses/${courseId}/manage/grading/${item.kind}/${item.sourceId}`}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-white bg-[#ff7a1a] hover:bg-[#e86f17] shadow-xs transition-colors"
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold shadow-xs transition-colors ${
+                          item.status === 'GRADED'
+                            ? 'bg-secondary text-secondary-foreground hover:bg-secondary/80'
+                            : 'text-white bg-[#ff7a1a] hover:bg-[#e86f17]'
+                        }`}
                       >
                         <FileEdit className="h-3.5 w-3.5" />
-                        <span>Chấm bài</span>
+                        <span>{item.status === 'GRADED' ? 'Xem lại' : 'Chấm bài'}</span>
                       </Link>
                     </td>
                     </tr>

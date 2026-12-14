@@ -17,7 +17,9 @@ public sealed class MultipleChoiceGradingStrategy : IGradingStrategy
 {
     public bool CanHandle(string questionType) =>
         questionType.Equals("MULTIPLE_CHOICE", StringComparison.OrdinalIgnoreCase) ||
-        questionType.Equals("MultipleChoice", StringComparison.OrdinalIgnoreCase);
+        questionType.Equals("MultipleChoice", StringComparison.OrdinalIgnoreCase) ||
+        questionType.Equals("MULTIPLE_SELECT", StringComparison.OrdinalIgnoreCase) ||
+        questionType.Equals("MultipleSelect", StringComparison.OrdinalIgnoreCase);
 
     public QuestionGradingResult Grade(GradingQuestionItemDto question)
     {
