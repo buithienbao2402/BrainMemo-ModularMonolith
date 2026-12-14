@@ -171,6 +171,7 @@ export function ChapterEditorPage() {
   // Publish blocked dialog
   const [publishBlockedDialogOpen, setPublishBlockedDialogOpen] = useState(false);
   const [publishBlockedMessage, setPublishBlockedMessage] = useState('');
+  const [publishBlockedReasons, setPublishBlockedReasons] = useState<string[]>([]);
 
   // AI Generate Modal
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
@@ -1265,11 +1266,29 @@ export function ChapterEditorPage() {
         (err && typeof err === 'object' && 'code' in err && (err as { code: string }).code === 'CHAPTER_PUBLISH_BLOCKED') ||
         (err && typeof err === 'object' && 'status' in err && (err as { status: number }).status === 422)
       ) {
-        const detailMsg =
-          err && typeof err === 'object' && 'detail' in err && (err as { detail?: string }).detail
-            ? String((err as { detail?: string }).detail)
-            : 'Không thể đăng tải: Chương chưa đáp ứng đủ điều kiện kiểm duyệt.';
-        setPublishBlockedMessage(detailMsg);
+        const errObj = err && typeof err === 'object' ? (err as Record<string, unknown>) : null;
+        const rawErrors = Array.isArray(errObj?.errors) ? errObj.errors : [];
+        const extractedReasons = rawErrors
+          .map((item) => {
+            if (typeof item === 'string') return item.trim();
+            if (item && typeof item === 'object' && 'message' in item) {
+              return String((item as { message?: unknown }).message ?? '').trim();
+            }
+            return '';
+          })
+          .filter(Boolean);
+
+        const detailText =
+          typeof errObj?.detail === 'string' && errObj.detail.trim()
+            ? errObj.detail.trim()
+            : typeof errObj?.title === 'string' && errObj.title.trim()
+              ? errObj.title.trim()
+              : err instanceof Error && err.message.trim()
+                ? err.message.trim()
+                : 'Không thể đăng tải: Chương chưa đáp ứng đủ điều kiện kiểm duyệt.';
+
+        setPublishBlockedReasons(extractedReasons);
+        setPublishBlockedMessage(detailText);
         setPublishBlockedDialogOpen(true);
       } else {
         const msg =
@@ -1769,9 +1788,16 @@ export function ChapterEditorPage() {
               <AlertCircle className="h-5 w-5" />
               Đăng tải bị chặn
             </DialogTitle>
-            <DialogDescription className="text-foreground/90 pt-1">
+            <DialogDescription className="text-foreground/90 pt-1 whitespace-pre-line">
               {publishBlockedMessage}
             </DialogDescription>
+            {publishBlockedReasons.length > 0 && (
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-destructive">
+                {publishBlockedReasons.map((reason, idx) => (
+                  <li key={idx}>{reason}</li>
+                ))}
+              </ul>
+            )}
           </DialogHeader>
           <DialogFooter>
             <Button
