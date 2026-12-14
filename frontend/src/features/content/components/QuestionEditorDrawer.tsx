@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   GripVertical,
@@ -379,7 +380,7 @@ export function QuestionEditorDrawer({
       ? 'Tự luận ngắn'
       : 'Tự luận dài & Luận đề';
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 overflow-hidden">
       {/* Backdrop */}
       <div
@@ -1046,6 +1047,7 @@ export function QuestionEditorDrawer({
           </Button>
         </div>
       </aside>
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Plus,
@@ -1133,76 +1134,80 @@ export function QuestionBankPage() {
       </div>
 
       {/* MODAL 1: Single Delete Warning (Khi câu hỏi chưa nằm trong bài thi nào) */}
-      {singleDeleteCandidate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in-50 duration-150">
-          <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-500">
-                <AlertTriangle className="h-5 w-5" />
+      {singleDeleteCandidate &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in-50 duration-150">
+            <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 space-y-4 shadow-2xl">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-500">
+                  <AlertTriangle className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-foreground text-base">Xóa câu hỏi?</h3>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Câu hỏi sẽ bị xóa vĩnh viễn khỏi ngân hàng câu hỏi này và không thể phục hồi.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="font-bold text-foreground text-base">Xóa câu hỏi?</h3>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Câu hỏi sẽ bị xóa vĩnh viễn khỏi ngân hàng câu hỏi này và không thể phục hồi.
-                </p>
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSingleDeleteCandidate(null)}
+                  className="rounded-lg border border-border bg-background px-4 py-2 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmSingleDelete}
+                  className="rounded-lg bg-rose-600 hover:bg-rose-700 px-4 py-2 text-xs font-semibold text-white transition-colors"
+                >
+                  Xóa câu hỏi
+                </button>
               </div>
             </div>
-            <div className="flex items-center justify-end gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setSingleDeleteCandidate(null)}
-                className="rounded-lg border border-border bg-background px-4 py-2 text-xs font-medium text-foreground hover:bg-muted transition-colors"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmSingleDelete}
-                className="rounded-lg bg-rose-600 hover:bg-rose-700 px-4 py-2 text-xs font-semibold text-white transition-colors"
-              >
-                Xóa câu hỏi
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       {/* MODAL 2: Cannot Delete Question (Khi câu hỏi đang nằm trong bài kiểm tra) */}
-      {cannotDeleteCandidate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in-50 duration-150">
-          <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-500">
-                <Info className="h-5 w-5" />
+      {cannotDeleteCandidate &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in-50 duration-150">
+            <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 space-y-4 shadow-2xl">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-500">
+                  <Info className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-foreground text-base">Không thể xóa câu hỏi</h3>
+                  <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                    Câu hỏi đang được sử dụng trong{' '}
+                    <strong className="text-foreground">{cannotDeleteCandidate.usageCount} bài kiểm tra</strong>.
+                    Không thể xóa để bảo toàn dữ liệu kết quả bài thi. Bạn có thể chuyển câu hỏi sang trạng thái Lưu trữ.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="font-bold text-foreground text-base">Không thể xóa câu hỏi</h3>
-                <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-                  Câu hỏi đang được sử dụng trong{' '}
-                  <strong className="text-foreground">{cannotDeleteCandidate.usageCount} bài kiểm tra</strong>.
-                  Không thể xóa để bảo toàn dữ liệu kết quả bài thi. Bạn có thể chuyển câu hỏi sang trạng thái Lưu trữ.
-                </p>
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCannotDeleteCandidate(null)}
+                  className="rounded-lg border border-border bg-background px-4 py-2 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+                >
+                  Đóng
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleMoveToArchive(cannotDeleteCandidate.id)}
+                  className="rounded-lg bg-brand-orange hover:bg-[#ea6d10] px-4 py-2 text-xs font-semibold text-white transition-colors"
+                >
+                  Chuyển sang Lưu trữ
+                </button>
               </div>
             </div>
-            <div className="flex items-center justify-end gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setCannotDeleteCandidate(null)}
-                className="rounded-lg border border-border bg-background px-4 py-2 text-xs font-medium text-foreground hover:bg-muted transition-colors"
-              >
-                Đóng
-              </button>
-              <button
-                type="button"
-                onClick={() => handleMoveToArchive(cannotDeleteCandidate.id)}
-                className="rounded-lg bg-brand-orange hover:bg-[#ea6d10] px-4 py-2 text-xs font-semibold text-white transition-colors"
-              >
-                Chuyển sang Lưu trữ
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       {/* MODAL 3: Batch Delete Modal (Khi xóa nhiều câu hỏi đã chọn) */}
       {isBatchDeleteModalOpen && (() => {
@@ -1211,7 +1216,7 @@ export function QuestionBankPage() {
           return !item || item.usageCount === 0;
         }).length;
         const inUseCount = selectedQuestionIds.length - deletableCount;
-        return (
+        return createPortal(
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in-50 duration-150">
             <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 space-y-4 shadow-2xl">
               <div className="flex items-center gap-3">
@@ -1252,7 +1257,8 @@ export function QuestionBankPage() {
                 </button>
               </div>
             </div>
-          </div>
+          </div>,
+          document.body
         );
       })()}
 

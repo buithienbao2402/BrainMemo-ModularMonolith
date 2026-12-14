@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   Search,
@@ -173,7 +174,7 @@ export function ResourceDrawer({
     return matchesSearch && matchesKind;
   });
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -402,6 +403,7 @@ export function ResourceDrawer({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -1,4 +1,5 @@
 import { useState, useId, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   FileSpreadsheet,
@@ -173,7 +174,7 @@ export function ImportQuestionsModal({
 
   const currentStep = importedResult ? 3 : selectedFile ? 2 : 1;
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
       role="dialog"
@@ -375,6 +376,7 @@ export function ImportQuestionsModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
