@@ -132,7 +132,8 @@ public sealed class LearningContractService(
                 q.ReferenceAnswer,
                 studentPayload,
                 ans?.PointsEarned,
-                ans?.GraderFeedback));
+                ans?.GraderFeedback,
+                ans?.GradedByUserId));
         }
 
         return Result.Success(new AttemptForGradingDto(

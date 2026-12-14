@@ -50,18 +50,26 @@ public sealed class GetQuizAttemptQueryHandler : IQueryHandler<GetQuizAttemptQue
             s.QuestionType.Equals("ShortEssay", StringComparison.OrdinalIgnoreCase));
 
         bool maskAnswers = true;
-        bool allowReview = true;
+        bool showTotalScore = false;
         bool waitingForManualGrade = attempt.Status != "GRADED" && hasEssayQuestions;
         if (attempt.Status != "IN_PROGRESS" && !waitingForManualGrade)
         {
             var quizDefRes = _contentContract.GetPublishedQuizDefinition(attempt.QuizBlockId);
             string resultDisplay = quizDefRes.IsSuccess ? quizDefRes.Value.ResultDisplay : "AFTER_SUBMIT";
-            allowReview = quizDefRes.IsSuccess ? quizDefRes.Value.AllowReview : true;
+            string normalizedDisplay = resultDisplay.Replace("_", string.Empty).ToUpperInvariant();
+            bool allowReview = quizDefRes.IsSuccess ? quizDefRes.Value.AllowReview : true;
+            bool isCloseTimeReached = quizDefRes.IsSuccess
+                && quizDefRes.Value.CloseAt.HasValue
+                && DateTimeOffset.UtcNow >= quizDefRes.Value.CloseAt.Value;
+            bool canRevealForDisplay = normalizedDisplay is "AFTERSUBMIT" or "AFTERGRADING" or "AFTEREACHANSWER"
+                || (normalizedDisplay == "AFTERCLOSE" && isCloseTimeReached);
 
-            if (allowReview &&
-                (resultDisplay.Equals("AFTER_SUBMIT", StringComparison.OrdinalIgnoreCase) ||
-                 resultDisplay.Equals("AFTER_GRADING", StringComparison.OrdinalIgnoreCase) ||
-                 resultDisplay.Equals("AFTER_EACH_ANSWER", StringComparison.OrdinalIgnoreCase)))
+            if (attempt.Status == "GRADED" && (normalizedDisplay != "AFTERCLOSE" || isCloseTimeReached))
+            {
+                showTotalScore = true;
+            }
+
+            if (allowReview && canRevealForDisplay)
             {
                 maskAnswers = false;
             }
@@ -109,6 +117,16 @@ public sealed class GetQuizAttemptQueryHandler : IQueryHandler<GetQuizAttemptQue
                 }
                 catch { }
             }
+            else if (ans != null && !maskAnswers && (ans.PointsEarned.HasValue || ans.IsCorrect.HasValue))
+            {
+                studentAnswerDto = new QuizStudentAnswerDto(
+                    null,
+                    null,
+                    null,
+                    ans.IsCorrect,
+                    ans.PointsEarned,
+                    ans.AnsweredAt);
+            }
 
             var options = s.Options.Select(o => new QuizOptionDto(
                 o.Id,
@@ -140,7 +158,7 @@ public sealed class GetQuizAttemptQueryHandler : IQueryHandler<GetQuizAttemptQue
             attempt.StartedAt,
             attempt.DeadlineAt,
             attempt.SubmittedAt,
-            maskAnswers || attempt.Status != "GRADED" ? null : attempt.TotalScore,
+            showTotalScore ? attempt.TotalScore : null,
             attempt.MaxScore,
             questions));
     }

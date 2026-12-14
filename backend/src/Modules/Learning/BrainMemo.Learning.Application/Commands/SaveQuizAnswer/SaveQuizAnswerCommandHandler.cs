@@ -74,7 +74,9 @@ public sealed class SaveQuizAnswerCommandHandler : ICommandHandler<SaveQuizAnswe
         decimal? pointsEarned = null;
 
         var quizDefRes = _contentContract.GetPublishedQuizDefinition(attempt.QuizBlockId);
-        if (quizDefRes.IsSuccess && quizDefRes.Value.ResultDisplay.Equals("AFTER_EACH_ANSWER", StringComparison.OrdinalIgnoreCase))
+        var normalizedResultDisplay = (quizDefRes.IsSuccess ? quizDefRes.Value.ResultDisplay : string.Empty)
+            .Replace("_", string.Empty);
+        if (quizDefRes.IsSuccess && normalizedResultDisplay.Equals("AFTEREACHANSWER", StringComparison.OrdinalIgnoreCase))
         {
             // Immediate evaluation for AFTER_EACH_ANSWER (only when quiz has no essay questions)
             try

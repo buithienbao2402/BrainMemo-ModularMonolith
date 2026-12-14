@@ -69,7 +69,8 @@ public sealed record GradingQuestionItemDto(
     string? ReferenceAnswer,
     GradingAnswerPayloadDto? StudentAnswer,
     decimal? PointsEarned = null,
-    string? GraderFeedback = null);
+    string? GraderFeedback = null,
+    Guid? GradedByUserId = null);
 
 public sealed record GradingOptionItemDto(
     Guid Id,

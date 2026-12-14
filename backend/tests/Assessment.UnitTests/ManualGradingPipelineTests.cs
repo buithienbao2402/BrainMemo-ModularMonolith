@@ -2,18 +2,21 @@ using BrainMemo.Assessment.Application.Abstractions;
 using BrainMemo.Assessment.Application.Commands.GradeAttemptManually;
 using BrainMemo.Assessment.Application.Commands.GradeSubmission;
 using BrainMemo.Assessment.Application.DTOs;
+using BrainMemo.Assessment.Application.Grading;
 using BrainMemo.Assessment.Application.Queries.GetAttemptForReview;
 using BrainMemo.Assessment.Application.Queries.GetSubmissionForGrading;
 using BrainMemo.Assessment.Application.Queries.ListGradingQueue;
 using BrainMemo.Assessment.Contracts;
 using BrainMemo.Assessment.Domain.Entities;
 using BrainMemo.Assessment.Domain.Enums;
+using BrainMemo.Assessment.Infrastructure.Contracts;
 using BrainMemo.Content.Contracts;
 using BrainMemo.Content.Contracts.Dtos;
 using BrainMemo.Learning.Contracts;
 using BrainMemo.Learning.Contracts.Dtos;
 using BrainMemo.SharedKernel.Pagination;
 using BrainMemo.SharedKernel.Results;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace Assessment.UnitTests;
@@ -402,5 +405,70 @@ public class ManualGradingPipelineTests
         Assert.True(res.Value.IsFullyGraded);
         Assert.Equal(8.5m, record.Score);
         Assert.True(record.IsFullyGraded);
+    }
+
+    [Fact]
+    public void GradeQuizAttempt_PreservesManualTeacherOverrideOnObjectiveQuestion()
+    {
+        var repo = new InMemoryAssessmentRepo();
+        var learning = new FakeLearningContract();
+        var graderId = Guid.NewGuid();
+        var attemptId = Guid.NewGuid();
+        var mcqId = Guid.NewGuid();
+        var essayId = Guid.NewGuid();
+        var optCorrect = Guid.NewGuid();
+        var optWrong = Guid.NewGuid();
+
+        learning.AttemptForGrading = new AttemptForGradingDto(
+            AttemptId: attemptId,
+            CourseId: Guid.NewGuid(),
+            QuizBlockId: Guid.NewGuid(),
+            UserId: Guid.NewGuid(),
+            PassScorePercent: 50m,
+            Questions: new[]
+            {
+                // Student picked the wrong option on MCQ, but teacher manually overrode MCQ to 1m
+                new GradingQuestionItemDto(
+                    mcqId,
+                    1,
+                    "MULTIPLE_CHOICE",
+                    false,
+                    1m,
+                    new[]
+                    {
+                        new GradingOptionItemDto(optCorrect, 1, "A", null, null, true),
+                        new GradingOptionItemDto(optWrong, 2, "B", null, null, false)
+                    },
+                    null,
+                    new GradingAnswerPayloadDto(new[] { optWrong }, null, null),
+                    PointsEarned: 1m,
+                    GraderFeedback: null,
+                    GradedByUserId: graderId),
+                new GradingQuestionItemDto(
+                    essayId,
+                    2,
+                    "ESSAY",
+                    false,
+                    5m,
+                    Array.Empty<GradingOptionItemDto>(),
+                    "Sample",
+                    new GradingAnswerPayloadDto(null, "Good answer", null),
+                    PointsEarned: 5m,
+                    GraderFeedback: "Good",
+                    GradedByUserId: graderId)
+            });
+
+        var svc = new AssessmentContractService(
+            repo,
+            learning,
+            new IGradingStrategy[] { new MultipleChoiceGradingStrategy(), new EssayGradingStrategy() },
+            NullLogger<AssessmentContractService>.Instance);
+
+        var res = svc.GradeQuizAttempt(attemptId);
+
+        Assert.True(res.IsSuccess);
+        Assert.Equal(6m, res.Value.TotalScore);
+        Assert.Equal(6m, repo.Records.Single().Score);
+        Assert.True(repo.Records.Single().IsFullyGraded);
     }
 }
