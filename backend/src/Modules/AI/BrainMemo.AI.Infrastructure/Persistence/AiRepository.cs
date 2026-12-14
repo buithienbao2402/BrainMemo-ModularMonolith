@@ -51,6 +51,19 @@ public sealed class AiRepository(AiDbContext dbContext) : IAiRepository
         return true;
     }
 
+    public async Task RefundDailyQuotaAsync(Guid userId, DateOnly date, CancellationToken ct = default)
+    {
+        AiUserDailyQuota? quota = await dbContext.DailyQuotas
+            .FirstOrDefaultAsync(q => q.UserId == userId && q.QuotaDate == date, ct);
+
+        if (quota is not null && quota.UsedCount > 0)
+        {
+            quota.Refund();
+            dbContext.DailyQuotas.Update(quota);
+            await dbContext.SaveChangesAsync(ct);
+        }
+    }
+
     public async Task<SystemSetting?> GetSettingAsync(string key, CancellationToken ct = default)
     {
         return await dbContext.SystemSettings.FirstOrDefaultAsync(s => s.Key == key, ct);

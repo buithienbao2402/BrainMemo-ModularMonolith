@@ -468,4 +468,28 @@ public class AiContractServiceTests
         Assert.Equal(10, result.Value.Limit);
         Assert.Equal(7, result.Value.Remaining);
     }
+
+    [Fact]
+    public async Task RefundDailyQuotaAsync_DecrementsUsedCountSafely()
+    {
+        DbContextOptions<AiDbContext> options = new DbContextOptionsBuilder<AiDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
+            .Options;
+        using AiDbContext db = new(options);
+        AiRepository repo = new(db);
+
+        Guid userId = Guid.NewGuid();
+        DateOnly today = DateOnly.FromDateTime(DateTime.UtcNow);
+        AiUserDailyQuota quota = new(Guid.NewGuid(), userId, today, 20, 2);
+        db.DailyQuotas.Add(quota);
+        await db.SaveChangesAsync();
+
+        await repo.RefundDailyQuotaAsync(userId, today);
+        await repo.RefundDailyQuotaAsync(userId, today);
+        await repo.RefundDailyQuotaAsync(userId, today); // should clamp at 0
+
+        AiUserDailyQuota? updated = await db.DailyQuotas.FirstOrDefaultAsync(q => q.UserId == userId && q.QuotaDate == today);
+        Assert.NotNull(updated);
+        Assert.Equal(0, updated.UsedCount);
+    }
 }

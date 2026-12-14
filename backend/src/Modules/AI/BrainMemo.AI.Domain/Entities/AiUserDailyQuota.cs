@@ -41,6 +41,15 @@ public sealed class AiUserDailyQuota : Entity
         return true;
     }
 
+    public void Refund()
+    {
+        if (UsedCount > 0)
+        {
+            UsedCount--;
+            UpdatedAt = DateTimeOffset.UtcNow;
+        }
+    }
+
     public void UpdateLimit(int newLimit)
     {
         QuotaLimit = newLimit;
