@@ -20,7 +20,7 @@ public class AssessmentComponent : AggregateRoot
         SourceKind = sourceKind;
         SourceBlockId = sourceBlockId;
         Title = title;
-        MaxScore = maxScore;
+        MaxScore = maxScore > 0m ? maxScore : 10m;
         CourseWeight = courseWeight;
         CreatedAt = DateTimeOffset.UtcNow;
         UpdatedAt = CreatedAt;
@@ -38,7 +38,7 @@ public class AssessmentComponent : AggregateRoot
     public void Update(string title, decimal maxScore, decimal courseWeight)
     {
         Title = title;
-        MaxScore = maxScore;
+        MaxScore = maxScore > 0m ? maxScore : 10m;
         CourseWeight = courseWeight;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
