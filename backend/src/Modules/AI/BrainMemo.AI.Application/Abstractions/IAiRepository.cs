@@ -9,6 +9,7 @@ public interface IAiRepository
     Task UpdateJobAsync(AiGenerationJob job, CancellationToken ct = default);
     Task<AiUserDailyQuota> GetOrCreateDailyQuotaAsync(Guid userId, DateOnly date, int defaultLimit, CancellationToken ct = default);
     Task<bool> TryIncrementDailyQuotaAsync(Guid userId, DateOnly date, int limit, CancellationToken ct = default);
+    Task RefundDailyQuotaAsync(Guid userId, DateOnly date, CancellationToken ct = default);
     Task<SystemSetting?> GetSettingAsync(string key, CancellationToken ct = default);
     Task SetSettingAsync(string key, string jsonValue, Guid? updatedBy, CancellationToken ct = default);
     Task SaveChangesAsync(CancellationToken ct = default);

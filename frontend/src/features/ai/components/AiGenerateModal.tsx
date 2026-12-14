@@ -202,11 +202,12 @@ export function AiGenerateModal({
 
     if (status === 'COMPLETED' || status === 'FAILED') {
       setActiveJobId(null);
+      void refetchQuota();
       if (status === 'COMPLETED') {
         onSuccess?.(polledJob);
       }
     }
-  }, [polledJob, activeTurnId, onSuccess]);
+  }, [polledJob, activeTurnId, onSuccess, refetchQuota]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView?.({ behavior: 'smooth' });
@@ -908,8 +909,8 @@ export function AiGenerateModal({
                   onKeyDown={handleKeyDown}
                   placeholder={
                     activeTab === 'QUIZ'
-                      ? 'Mô tả yêu cầu tạo câu hỏi (ví dụ: Tạo bài tập kiểm tra cơ chế LEGB và lỗi UnboundLocalError trong các hàm lồng nhau)...'
-                      : 'Mô tả yêu cầu tạo bộ Flashcard ghi nhớ từ các chương đã chọn...'
+                      ? 'Mô tả yêu cầu tạo câu hỏi (trọng tâm kiến thức — số lượng, độ khó và loại câu hỏi áp dụng theo cấu hình phía trên)...'
+                      : 'Mô tả yêu cầu tạo bộ Flashcard (chủ đề trọng tâm — số lượng thẻ áp dụng theo cấu hình phía trên)...'
                   }
                   className="w-full resize-none bg-transparent text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none pr-28"
                 />
