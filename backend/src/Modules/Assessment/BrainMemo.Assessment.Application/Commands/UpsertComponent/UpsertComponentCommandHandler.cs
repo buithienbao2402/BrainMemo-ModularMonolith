@@ -40,6 +40,9 @@ public sealed class UpsertComponentCommandHandler(
 
         decimal maxScore = block.MaxScore ?? 10m;
         string sourceKind = block.BlockType.ToUpperInvariant();
+        string safeTitle = string.IsNullOrWhiteSpace(block.Title)
+            ? "Thành phần đánh giá"
+            : (block.Title.Length > 200 ? block.Title[..200] : block.Title);
 
         var comp = await repository.GetComponentByCourseAndBlockIdAsync(request.CourseId, request.BlockId, cancellationToken).ConfigureAwait(false);
         if (comp == null)
@@ -48,14 +51,15 @@ public sealed class UpsertComponentCommandHandler(
                 request.CourseId,
                 sourceKind,
                 request.BlockId,
-                block.Title,
+                safeTitle,
                 maxScore,
                 request.CourseWeight,
                 cancellationToken).ConfigureAwait(false);
+            await repository.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
         else
         {
-            comp.Update(block.Title, maxScore, request.CourseWeight);
+            comp.Update(safeTitle, maxScore, request.CourseWeight);
         }
 
         if (request.CloWeights != null)

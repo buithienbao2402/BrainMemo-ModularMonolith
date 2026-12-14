@@ -309,12 +309,37 @@ public class AssessmentRepository : IAssessmentRepository
             .Where(w => w.ComponentId == componentId)
             .ToListAsync(ct);
 
-        if (existing.Count > 0)
+        var incomingByClo = weights
+            .GroupBy(w => w.CloId)
+            .ToDictionary(g => g.Key, g => g.Last());
+
+        var existingByClo = existing.ToDictionary(w => w.CloId);
+
+        var toRemove = existing
+            .Where(w => !incomingByClo.ContainsKey(w.CloId))
+            .ToList();
+        if (toRemove.Count > 0)
         {
-            _db.ComponentOutcomeWeights.RemoveRange(existing);
+            _db.ComponentOutcomeWeights.RemoveRange(toRemove);
         }
 
-        await _db.ComponentOutcomeWeights.AddRangeAsync(weights, ct);
+        var toAdd = new List<ComponentOutcomeWeight>();
+        foreach (var kv in incomingByClo)
+        {
+            if (existingByClo.TryGetValue(kv.Key, out var existingRow))
+            {
+                existingRow.UpdateWeight(kv.Value.Weight);
+            }
+            else
+            {
+                toAdd.Add(kv.Value);
+            }
+        }
+
+        if (toAdd.Count > 0)
+        {
+            await _db.ComponentOutcomeWeights.AddRangeAsync(toAdd, ct);
+        }
     }
 
     public async Task<CourseReview?> GetReviewByCourseAndUserAsync(Guid courseId, Guid userId, CancellationToken ct = default)
