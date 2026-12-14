@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using BrainMemo.BuildingBlocks.Abstractions.Ai;
@@ -90,13 +91,60 @@ public sealed class GeminiLlmClient : ILlmClient
                 }
             };
 
-            HttpResponseMessage response = await _httpClient.PostAsJsonAsync(url, requestBody, linkedCts.Token);
-            if (!response.IsSuccessStatusCode)
+            const int maxAttempts = 4;
+            HttpResponseMessage? response = null;
+            string lastErrorStatus = "";
+
+            for (int attempt = 1; attempt <= maxAttempts; attempt++)
             {
-                string errorBody = await response.Content.ReadAsStringAsync(linkedCts.Token);
-                _logger.LogWarning("Gemini API call failed with status {StatusCode}: {ErrorBody}", response.StatusCode, errorBody);
+                try
+                {
+                    response = await _httpClient.PostAsJsonAsync(url, requestBody, linkedCts.Token);
+                    if (response.IsSuccessStatusCode)
+                    {
+                        break;
+                    }
+
+                    string errorBody = await response.Content.ReadAsStringAsync(linkedCts.Token);
+                    lastErrorStatus = response.StatusCode.ToString();
+                    bool isTransient = response.StatusCode is HttpStatusCode.ServiceUnavailable
+                        or HttpStatusCode.TooManyRequests
+                        or HttpStatusCode.InternalServerError
+                        or HttpStatusCode.BadGateway
+                        or HttpStatusCode.GatewayTimeout;
+
+                    _logger.LogWarning(
+                        "Gemini API attempt {Attempt}/{MaxAttempts} failed with {StatusCode}: {ErrorBody}",
+                        attempt,
+                        maxAttempts,
+                        response.StatusCode,
+                        errorBody);
+
+                    if (!isTransient || attempt == maxAttempts)
+                    {
+                        RecordFailure();
+                        return new LlmResult(false, null, "LLM_API_ERROR", $"Gemini error: {response.StatusCode}", "GEMINI");
+                    }
+                }
+                catch (HttpRequestException ex) when (attempt < maxAttempts && !linkedCts.Token.IsCancellationRequested)
+                {
+                    lastErrorStatus = ex.Message;
+                    _logger.LogWarning(
+                        ex,
+                        "Gemini API attempt {Attempt}/{MaxAttempts} hit network exception, retrying...",
+                        attempt,
+                        maxAttempts);
+                }
+
+                // Exponential backoff: 1s, 2s, 4s
+                TimeSpan delay = TimeSpan.FromSeconds(Math.Pow(2, attempt - 1));
+                await Task.Delay(delay, linkedCts.Token);
+            }
+
+            if (response is null || !response.IsSuccessStatusCode)
+            {
                 RecordFailure();
-                return new LlmResult(false, null, "LLM_API_ERROR", $"Gemini error: {response.StatusCode}", "GEMINI");
+                return new LlmResult(false, null, "LLM_API_ERROR", $"Gemini error: {lastErrorStatus}", "GEMINI");
             }
 
             JsonDocument doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(linkedCts.Token), cancellationToken: linkedCts.Token);
@@ -125,7 +173,8 @@ public sealed class GeminiLlmClient : ILlmClient
         catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
         {
             RecordFailure();
-            return new LlmResult(false, null, "TIMEOUT", "Yêu cầu tới AI LLM đã quá thời gian 30 giây.", "GEMINI");
+            int timeoutSeconds = Math.Max(1, (int)Math.Round(timeout.TotalSeconds));
+            return new LlmResult(false, null, "TIMEOUT", $"Yêu cầu tới AI LLM đã quá thời gian {timeoutSeconds} giây.", "GEMINI");
         }
         catch (Exception ex)
         {
