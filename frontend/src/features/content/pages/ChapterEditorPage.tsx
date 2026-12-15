@@ -1059,11 +1059,10 @@ export function ChapterEditorPage() {
           )
         : blocks;
 
-      // Tự động lưu các khối câu hỏi đang soạn inline trước khi lưu bản nháp chương
-      // Nếu khối câu hỏi bị bỏ trống (saver trả về null hoặc chưa có questionId), tự động hủy bỏ khối đó thay vì báo lỗi
+      // Tự động lưu các khối câu hỏi đang soạn inline trước khi lưu bản nháp chương,
+      // đồng thời tự động hủy bỏ mọi khối bị để trống (văn bản, phương tiện, học tập & tương tác) thay vì báo lỗi
       const syncedBlocks: BlockDto[] = [];
-      let didSyncQuestionId = false;
-      let didDropEmptyQuestions = false;
+      let didModifyBlocks = false;
       for (const b of effectiveBlocks) {
         if (b.blockType === 'QUESTION') {
           const saver = questionSaversRef.current.get(b.id);
@@ -1076,36 +1075,113 @@ export function ChapterEditorPage() {
             }
             if (savedQId) {
               if (savedQId !== b.questionId) {
-                didSyncQuestionId = true;
+                didModifyBlocks = true;
               }
               syncedBlocks.push({ ...b, questionId: savedQId });
               continue;
             }
-            didDropEmptyQuestions = true;
+            didModifyBlocks = true;
             continue;
           }
           if (!b.questionId) {
-            didDropEmptyQuestions = true;
+            didModifyBlocks = true;
             continue;
           }
+          syncedBlocks.push(b);
+          continue;
         }
-        syncedBlocks.push(b);
-      }
 
-      if (didSyncQuestionId || didDropEmptyQuestions) {
-        setBlocks(syncedBlocks);
-      }
-
-      const normalizedBlocks = syncedBlocks.map((b) => {
         if (b.blockType === 'RICH_TEXT') {
           const liveHtml = domContentByBlockId.get(b.id);
           const bodyStr = liveHtml !== undefined ? liveHtml : (b.body || '');
+          if (isRichDocEmpty(bodyStr)) {
+            didModifyBlocks = true;
+            continue;
+          }
           const isJson = isRichDocumentJsonString(bodyStr);
           const jsonBody = isJson ? bodyStr : JSON.stringify(htmlToRichJson(bodyStr));
-          return { ...b, body: jsonBody };
+          syncedBlocks.push({ ...b, body: jsonBody });
+          continue;
         }
-        return b;
-      });
+
+        if (b.blockType === 'MARKDOWN') {
+          if (!(b.body || '').trim()) {
+            didModifyBlocks = true;
+            continue;
+          }
+          syncedBlocks.push(b);
+          continue;
+        }
+
+        if (
+          b.blockType === 'IMAGE' ||
+          b.blockType === 'VIDEO' ||
+          b.blockType === 'AUDIO' ||
+          b.blockType === 'FILE'
+        ) {
+          if (!b.resourceId) {
+            didModifyBlocks = true;
+            continue;
+          }
+          syncedBlocks.push(b);
+          continue;
+        }
+
+        if (b.blockType === 'FLASHCARD') {
+          const validCards = (b.flashcards ?? []).filter(
+            (c) => Boolean(c.front?.trim()) || Boolean(c.back?.trim())
+          );
+          if (validCards.length === 0) {
+            didModifyBlocks = true;
+            continue;
+          }
+          if (validCards.length !== (b.flashcards ?? []).length) {
+            didModifyBlocks = true;
+            syncedBlocks.push({ ...b, flashcards: validCards });
+            continue;
+          }
+          syncedBlocks.push(b);
+          continue;
+        }
+
+        if (b.blockType === 'QUIZ') {
+          const isExplicitConfigSave = overrideBlockUpdates?.blockId === b.id;
+          const titleStr = (b.title || '').trim();
+          const hasContent =
+            Boolean((b.body || '').trim()) ||
+            (b.quizConfig?.questions?.length ?? 0) > 0 ||
+            (b.quizConfig?.randomRules?.length ?? 0) > 0;
+          if (!isExplicitConfigSave && (!titleStr || (titleStr === 'Bài kiểm tra mới' && !hasContent))) {
+            didModifyBlocks = true;
+            continue;
+          }
+          syncedBlocks.push(b);
+          continue;
+        }
+
+        if (b.blockType === 'ASSIGNMENT') {
+          const isExplicitConfigSave = overrideBlockUpdates?.blockId === b.id;
+          const titleStr = (b.title || '').trim();
+          const bodyStr = (b.body || '').trim();
+          if (!isExplicitConfigSave && ((!titleStr && !bodyStr) || (titleStr === 'Bài tập thực hành' && !bodyStr))) {
+            didModifyBlocks = true;
+            continue;
+          }
+          syncedBlocks.push(b);
+          continue;
+        }
+
+        syncedBlocks.push(b);
+      }
+
+      if (didModifyBlocks) {
+        setBlocks(ensureTrailingEmptyTextBlock(syncedBlocks));
+      }
+
+      const normalizedBlocks = syncedBlocks.map((b, idx) => ({
+        ...b,
+        position: idx + 1,
+      }));
 
       if (isNewMode) {
         // 1. Tạo chương mới (chỉ tạo nếu chưa từng tạo trong phiên hiện tại)
