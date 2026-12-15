@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BrainMemo.BuildingBlocks.Abstractions.Events;
+using BrainMemo.Content.Contracts;
 using BrainMemo.Content.Contracts.Events;
 using BrainMemo.Course.Contracts;
 using BrainMemo.Notification.Application.Abstractions;
@@ -16,7 +17,8 @@ public sealed class ChapterPublishedEventHandler(
     ICourseContract courseContract,
     INotificationRepository notificationRepository,
     IClock clock,
-    ILogger<ChapterPublishedEventHandler> logger) : IIntegrationEventHandler<ChapterPublished>
+    ILogger<ChapterPublishedEventHandler> logger,
+    IContentContract? contentContract = null) : IIntegrationEventHandler<ChapterPublished>
 {
     public async Task HandleAsync(ChapterPublished @event, CancellationToken ct = default)
     {
@@ -29,11 +31,30 @@ public sealed class ChapterPublishedEventHandler(
 
         try
         {
+            string? courseName = null;
+            var summaryRes = courseContract.GetCourseSummaries([@event.CourseId], null);
+            if (summaryRes.IsSuccess)
+            {
+                courseName = summaryRes.Value.FirstOrDefault(c => c.Id == @event.CourseId)?.Name;
+            }
+
+            string? chapterTitle = null;
+            if (contentContract is not null)
+            {
+                var chRes = contentContract.GetChapterInfo([@event.ChapterId]);
+                if (chRes.IsSuccess)
+                {
+                    chapterTitle = chRes.Value.FirstOrDefault(c => c.Id == @event.ChapterId)?.Title;
+                }
+            }
+
             var payload = new
             {
                 subtype = "NEW_CHAPTER",
                 courseId = @event.CourseId,
+                courseName,
                 chapterId = @event.ChapterId,
+                chapterTitle,
                 versionNo = @event.VersionNo
             };
 

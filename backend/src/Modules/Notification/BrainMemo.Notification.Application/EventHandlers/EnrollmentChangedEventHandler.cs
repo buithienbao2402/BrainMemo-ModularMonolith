@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BrainMemo.BuildingBlocks.Abstractions.Events;
+using BrainMemo.Course.Contracts;
 using BrainMemo.Course.Contracts.Events;
 using BrainMemo.Notification.Application.Abstractions;
 using BrainMemo.Notification.Domain.Entities;
@@ -13,7 +14,8 @@ namespace BrainMemo.Notification.Application.EventHandlers;
 public sealed class EnrollmentChangedEventHandler(
     INotificationRepository notificationRepository,
     IClock clock,
-    ILogger<EnrollmentChangedEventHandler> logger) : IIntegrationEventHandler<EnrollmentChanged>
+    ILogger<EnrollmentChangedEventHandler> logger,
+    ICourseContract? courseContract = null) : IIntegrationEventHandler<EnrollmentChanged>
 {
     public async Task HandleAsync(EnrollmentChanged @event, CancellationToken ct = default)
     {
@@ -39,10 +41,21 @@ public sealed class EnrollmentChangedEventHandler(
                 return;
             }
 
+            string? courseName = null;
+            if (courseContract is not null)
+            {
+                var summaryRes = courseContract.GetCourseSummaries([@event.CourseId], null);
+                if (summaryRes.IsSuccess)
+                {
+                    courseName = summaryRes.Value.FirstOrDefault(c => c.Id == @event.CourseId)?.Name;
+                }
+            }
+
             var payload = new
             {
                 subtype = type == NotificationType.EnrollmentInviteJoin ? "INVITE_JOIN" : "ENROLLMENT_STATUS",
                 courseId = @event.CourseId,
+                courseName,
                 action = @event.Action,
                 fromStatus = @event.FromStatus ?? @event.PreviousStatus,
                 toStatus = @event.ToStatus ?? @event.NewStatus,

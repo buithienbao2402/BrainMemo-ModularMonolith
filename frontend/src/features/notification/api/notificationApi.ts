@@ -113,12 +113,16 @@ export function formatNotificationContent(dto: NotificationDto): { title: string
       const preview = typeof payload.contentPreview === 'string' ? payload.contentPreview.trim() : '';
       if (payload.subtype === 'COMMENT_REPLY') {
         return {
-          title: 'Có phản hồi mới về bình luận của bạn',
+          title: courseName
+            ? `Có phản hồi mới về bình luận của bạn trong khóa học "${courseName}"`
+            : 'Có phản hồi mới về bình luận của bạn',
           body: preview ? `"${preview}"` : 'Ai đó vừa trả lời bình luận của bạn.',
         };
       }
       return {
-        title: 'Có bình luận mới trong khóa học của bạn',
+        title: courseName
+          ? `Có bình luận mới trong khóa học "${courseName}"`
+          : 'Có bình luận mới trong khóa học của bạn',
         body: preview ? `"${preview}"` : 'Có thảo luận mới trong bài học.',
       };
     }
@@ -133,57 +137,86 @@ export function formatNotificationContent(dto: NotificationDto): { title: string
 
     case 'ENROLLMENT': {
       const action = typeof payload.action === 'string' ? payload.action.toUpperCase() : '';
+      const courseSuffix = courseName ? ` "${courseName}"` : '';
       switch (action) {
         case 'REQUEST_CREATED':
           return {
-            title: 'Có yêu cầu tham gia khóa học mới',
-            body: 'Một học viên vừa gửi yêu cầu tham gia khóa học của bạn.',
+            title: courseName
+              ? `Có yêu cầu tham gia khóa học "${courseName}"`
+              : 'Có yêu cầu tham gia khóa học mới',
+            body: `Một học viên vừa gửi yêu cầu tham gia khóa học${courseSuffix} của bạn.`,
           };
         case 'APPROVED':
           return {
-            title: 'Yêu cầu tham gia khóa học đã được chấp nhận',
-            body: 'Bạn đã có thể truy cập và học nội dung khóa học.',
+            title: courseName
+              ? `Yêu cầu tham gia khóa học "${courseName}" đã được chấp nhận`
+              : 'Yêu cầu tham gia khóa học đã được chấp nhận',
+            body: `Bạn đã có thể truy cập và học nội dung khóa học${courseSuffix}.`,
           };
         case 'REJECTED':
           return {
-            title: 'Yêu cầu tham gia khóa học bị từ chối',
-            body: 'Giảng viên chưa phê duyệt yêu cầu tham gia của bạn.',
+            title: courseName
+              ? `Yêu cầu tham gia khóa học "${courseName}" bị từ chối`
+              : 'Yêu cầu tham gia khóa học bị từ chối',
+            body: `Giảng viên chưa phê duyệt yêu cầu tham gia khóa học${courseSuffix} của bạn.`,
           };
         case 'JOINED':
         case 'ENROLLED':
           return {
-            title: 'Có học viên mới tham gia khóa học',
-            body: 'Một học viên vừa đăng ký vào khóa học của bạn.',
+            title: courseName
+              ? `Có học viên mới tham gia khóa học "${courseName}"`
+              : 'Có học viên mới tham gia khóa học',
+            body: `Một học viên vừa đăng ký vào khóa học${courseSuffix} của bạn.`,
           };
         case 'LEFT':
           return {
-            title: 'Học viên đã rời khỏi khóa học',
-            body: 'Một học viên vừa rời khỏi khóa học của bạn.',
+            title: courseName
+              ? `Học viên đã rời khỏi khóa học "${courseName}"`
+              : 'Học viên đã rời khỏi khóa học',
+            body: `Một học viên vừa rời khỏi khóa học${courseSuffix} của bạn.`,
           };
         case 'REMOVED':
           return {
-            title: 'Bạn đã bị xóa khỏi khóa học',
-            body: 'Quyền truy cập khóa học của bạn đã được cập nhật.',
+            title: courseName
+              ? `Bạn đã bị xóa khỏi khóa học "${courseName}"`
+              : 'Bạn đã bị xóa khỏi khóa học',
+            body: `Quyền truy cập khóa học${courseSuffix} của bạn đã được cập nhật.`,
           };
         default:
           return {
-            title: 'Cập nhật trạng thái ghi danh khóa học',
-            body: explicitBody || '',
+            title: courseName
+              ? `Cập nhật trạng thái ghi danh khóa học "${courseName}"`
+              : 'Cập nhật trạng thái ghi danh khóa học',
+            body:
+              explicitBody ||
+              (courseName
+                ? `Trạng thái ghi danh của bạn tại khóa học "${courseName}" vừa được cập nhật.`
+                : ''),
           };
       }
     }
 
     case 'NEW_CHAPTER': {
       const versionNo = payload.versionNo ? ` (Phiên bản ${payload.versionNo})` : '';
+      const chapterTitle =
+        typeof payload.chapterTitle === 'string' ? payload.chapterTitle.trim() : '';
       return {
-        title: `Chương học mới đã được phát hành${versionNo}`,
-        body: 'Khóa học bạn đang theo dõi vừa cập nhật nội dung mới.',
+        title: courseName
+          ? `Khóa học "${courseName}" có chương học mới${versionNo}`
+          : `Chương học mới đã được phát hành${versionNo}`,
+        body: chapterTitle
+          ? `Chương "${chapterTitle}"${courseName ? ` trong khóa học "${courseName}"` : ''} vừa được phát hành.`
+          : courseName
+          ? `Khóa học "${courseName}" vừa cập nhật nội dung mới.`
+          : 'Khóa học bạn đang theo dõi vừa cập nhật nội dung mới.',
       };
     }
 
     case 'GRADE_FEEDBACK':
       return {
-        title: 'Bài làm của bạn đã được chấm điểm',
+        title: courseName
+          ? `Bài làm trong khóa học "${courseName}" đã được chấm điểm`
+          : 'Bài làm của bạn đã được chấm điểm',
         body:
           (typeof payload.feedback === 'string' && payload.feedback.trim()) ||
           'Nhấn để xem kết quả và nhận xét từ giảng viên.',
@@ -199,9 +232,12 @@ export function formatNotificationContent(dto: NotificationDto): { title: string
       const label = typeof payload.objectLabel === 'string' ? payload.objectLabel.trim() : '';
 
       if (subtype === 'SANCTION_LIFTED') {
+        const targetLabel = label || courseName;
         if (sanctionType === 'COURSE_HIDE') {
           return {
-            title: 'Khóa học của bạn đã được khôi phục hiển thị',
+            title: targetLabel
+              ? `Khóa học "${targetLabel}" đã được khôi phục hiển thị`
+              : 'Khóa học của bạn đã được khôi phục hiển thị',
             body: reason ? `Lý do: ${reason}` : 'Chế tài tạm ẩn khóa học đã được quản trị viên gỡ bỏ.',
           };
         }
