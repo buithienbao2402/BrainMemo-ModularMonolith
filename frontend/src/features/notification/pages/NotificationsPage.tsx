@@ -455,74 +455,88 @@ export function NotificationsPage() {
       )}
 
       {/* Pagination Footer */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-6 pb-12 border-t border-zinc-200 dark:border-zinc-800/80 text-xs text-zinc-500 dark:text-zinc-400">
-        <div>
-          Hiển thị 1 - {filteredNotifications.length} trong số 42 thông báo
-        </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            disabled={page <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="px-2.5 py-1 rounded text-zinc-500 dark:text-zinc-400 hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-          >
-            &lt; Trang trước
-          </button>
-          <button
-            type="button"
-            onClick={() => setPage(1)}
-            className={`w-7 h-7 rounded-full flex items-center justify-center font-semibold text-xs transition-colors ${
-              page === 1
-                ? 'bg-[#f97316] text-white shadow-2xs'
-                : 'text-zinc-500 dark:text-zinc-400 hover:text-foreground'
-            }`}
-          >
-            1
-          </button>
-          <button
-            type="button"
-            onClick={() => setPage(2)}
-            className={`w-7 h-7 rounded-full flex items-center justify-center font-semibold text-xs transition-colors ${
-              page === 2
-                ? 'bg-[#f97316] text-white shadow-2xs'
-                : 'text-zinc-500 dark:text-zinc-400 hover:text-foreground'
-            }`}
-          >
-            2
-          </button>
-          <button
-            type="button"
-            onClick={() => setPage(3)}
-            className={`w-7 h-7 rounded-full flex items-center justify-center font-semibold text-xs transition-colors ${
-              page === 3
-                ? 'bg-[#f97316] text-white shadow-2xs'
-                : 'text-zinc-500 dark:text-zinc-400 hover:text-foreground'
-            }`}
-          >
-            3
-          </button>
-          <span className="px-1 text-zinc-400 dark:text-zinc-600">...</span>
-          <button
-            type="button"
-            onClick={() => setPage(8)}
-            className={`w-7 h-7 rounded-full flex items-center justify-center font-semibold text-xs transition-colors ${
-              page === 8
-                ? 'bg-[#f97316] text-white shadow-2xs'
-                : 'text-zinc-500 dark:text-zinc-400 hover:text-foreground'
-            }`}
-          >
-            8
-          </button>
-          <button
-            type="button"
-            disabled={page >= 8}
-            onClick={() => setPage((p) => Math.min(8, p + 1))}
-            className="px-2.5 py-1 rounded text-zinc-500 dark:text-zinc-400 hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-          >
-            Trang sau &gt;
-          </button>
-        </div>
-      </div>
+      {(() => {
+        const currentMeta = apiNotifications?.meta as
+          | { totalCount?: number; totalItems?: number; totalPages?: number }
+          | undefined;
+        const isServerPaginated =
+          !isMock && (selectedCategory === 'ALL' || selectedCategory === 'UNREAD');
+        const activeTotalItems = isServerPaginated
+          ? (currentMeta?.totalCount ?? currentMeta?.totalItems ?? filteredNotifications.length)
+          : filteredNotifications.length;
+        const activeTotalPages = isServerPaginated
+          ? Math.max(1, currentMeta?.totalPages ?? Math.ceil(activeTotalItems / 10))
+          : 1;
+        const startItem =
+          activeTotalItems === 0 || filteredNotifications.length === 0 ? 0 : (page - 1) * 10 + 1;
+        const endItem =
+          activeTotalItems === 0 || filteredNotifications.length === 0
+            ? 0
+            : Math.min(activeTotalItems, (page - 1) * 10 + filteredNotifications.length);
+
+        const pageTokens: Array<number | 'ellipsis-left' | 'ellipsis-right'> = [];
+        if (activeTotalPages <= 5) {
+          for (let i = 1; i <= activeTotalPages; i++) pageTokens.push(i);
+        } else {
+          pageTokens.push(1);
+          if (page > 3) pageTokens.push('ellipsis-left');
+          const start = Math.max(2, page - 1);
+          const end = Math.min(activeTotalPages - 1, page + 1);
+          for (let i = start; i <= end; i++) pageTokens.push(i);
+          if (page < activeTotalPages - 2) pageTokens.push('ellipsis-right');
+          pageTokens.push(activeTotalPages);
+        }
+
+        return (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-6 pb-12 border-t border-zinc-200 dark:border-zinc-800/80 text-xs text-zinc-500 dark:text-zinc-400">
+            <div>
+              {activeTotalItems === 0
+                ? 'Không có thông báo nào'
+                : `Hiển thị ${startItem} - ${endItem} trong số ${activeTotalItems} thông báo`}
+            </div>
+            {activeTotalPages > 1 && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="px-2.5 py-1 rounded text-zinc-500 dark:text-zinc-400 hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                >
+                  &lt; Trang trước
+                </button>
+                {pageTokens.map((token) =>
+                  typeof token === 'string' ? (
+                    <span key={token} className="px-1 text-zinc-400 dark:text-zinc-600">
+                      ...
+                    </span>
+                  ) : (
+                    <button
+                      key={token}
+                      type="button"
+                      onClick={() => setPage(token)}
+                      className={`w-7 h-7 rounded-full flex items-center justify-center font-semibold text-xs transition-colors ${
+                        page === token
+                          ? 'bg-[#f97316] text-white shadow-2xs'
+                          : 'text-zinc-500 dark:text-zinc-400 hover:text-foreground'
+                      }`}
+                    >
+                      {token}
+                    </button>
+                  )
+                )}
+                <button
+                  type="button"
+                  disabled={page >= activeTotalPages}
+                  onClick={() => setPage((p) => Math.min(activeTotalPages, p + 1))}
+                  className="px-2.5 py-1 rounded text-zinc-500 dark:text-zinc-400 hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                >
+                  Trang sau &gt;
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 }
