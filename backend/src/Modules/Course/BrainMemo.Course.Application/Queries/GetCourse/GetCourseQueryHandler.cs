@@ -3,7 +3,10 @@ using BrainMemo.BuildingBlocks.Abstractions.Storage;
 using BrainMemo.Course.Application.Abstractions;
 using BrainMemo.Course.Application.Common;
 using BrainMemo.Course.Contracts.Dtos;
+using BrainMemo.Course.Contracts.Enums;
 using BrainMemo.Course.Domain.Entities;
+using BrainMemo.Course.Domain.Enums;
+using BrainMemo.Identity.Contracts;
 using BrainMemo.Profile.Contracts;
 using BrainMemo.Profile.Contracts.Dtos;
 using BrainMemo.SharedKernel.Results;
@@ -16,7 +19,8 @@ public sealed class GetCourseQueryHandler(
     ICourseRepository courseRepository,
     IProfileContract? profileContract,
     IFileStorage? fileStorage = null,
-    ILogger<GetCourseQueryHandler>? logger = null) : IQueryHandler<GetCourseQuery, CourseDto>
+    ILogger<GetCourseQueryHandler>? logger = null,
+    IIdentityContract? identityContract = null) : IQueryHandler<GetCourseQuery, CourseDto>
 {
     private static readonly TimeSpan CoverUrlTtl = TimeSpan.FromMinutes(15);
 
@@ -46,6 +50,24 @@ public sealed class GetCourseQueryHandler(
         }
 
         CourseAccessDto access = CourseAccessEvaluator.EvaluateCourseAccess(course, request.ViewerUserId, enrollment);
+
+        if (!access.CanViewInfo
+            && course.AccessMode != CourseAccessMode.OnlyMe
+            && request.ViewerUserId.HasValue
+            && identityContract is not null)
+        {
+            Result<bool> adminResult = await identityContract
+                .IsAdmin(request.ViewerUserId.Value, cancellationToken)
+                .ConfigureAwait(false);
+            if (adminResult.IsSuccess && adminResult.Value)
+            {
+                access = CourseAccessEvaluator.EvaluateCourseAccess(
+                    course,
+                    request.ViewerUserId,
+                    enrollment,
+                    AccessPurpose.ModerationReview);
+            }
+        }
 
         // DEC-16 & 3.5.8.1: Hide existence of ONLY_ME / Hidden / Deleted courses with 404 for non-owners
         if (!access.CanViewInfo)

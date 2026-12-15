@@ -256,6 +256,23 @@ public sealed class CourseAccessTests
         Assert.True(successResult.Allowed);
         Assert.True(successResult.CanSaveProgress);
         Assert.Equal("OK", successResult.Reason);
+
+        // Case 4: ModerationReview -> Allowed without passcode, read-only (CanSaveProgress=false)
+        CourseAccessDto moderationCourseAccess = new(
+            Exists: true,
+            EffectiveState: "ACTIVE",
+            AccessMode: "PUBLIC",
+            OwnerUserId: OwnerId,
+            IsOwner: false,
+            EnrollmentStatus: null,
+            CanViewInfo: true,
+            CanReadContent: true,
+            CanLearn: false,
+            ReasonCode: "MODERATION_REVIEW");
+        ChapterAccessResult moderationResult = CourseAccessEvaluator.EvaluateChapterAccess(protectedAccess, moderationCourseAccess, null);
+        Assert.True(moderationResult.Allowed);
+        Assert.False(moderationResult.CanSaveProgress);
+        Assert.Equal("OK", moderationResult.Reason);
     }
 
     private static CourseEntity CreateCourse(CourseAccessMode accessMode, bool isHidden, bool isDeleted)

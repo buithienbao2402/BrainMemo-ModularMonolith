@@ -416,11 +416,76 @@ public sealed class CourseApplicationTests
         Assert.Equal("INVALID_STATE", result.Error.Code);
     }
 
+    [Fact]
+    public async Task GetCourseQuery_PendingApprovalCourse_AllowedForAdmin_AndDeniedForOnlyMe()
+    {
+        FakeCourseRepository fakeRepo = new();
+        FakeIdentityContract adminIdentity = new(true, "admin@brainmemo.vn", isAdmin: true);
+        FakeIdentityContract learnerIdentity = new(true, "learner@brainmemo.vn", isAdmin: false);
+        FakeProfileContract fakeProfile = new();
+        FakeOutboxWriter fakeOutbox = new();
+        FakeClock fakeClock = new(Now);
+
+        CourseEntity pendingCourse = CourseEntity.Create(
+            Guid.NewGuid(),
+            OwnerId,
+            "Đạt 0 chín",
+            "Pending course",
+            null,
+            CourseAccessMode.Public,
+            CourseStatus.Updating,
+            [],
+            Now).Value;
+        pendingCourse.SubmitForReview(Now);
+
+        CourseEntity onlyMeCourse = CourseEntity.Create(
+            Guid.NewGuid(),
+            OwnerId,
+            "Private Author Only",
+            "Only me",
+            null,
+            CourseAccessMode.OnlyMe,
+            CourseStatus.Updating,
+            [],
+            Now).Value;
+
+        fakeRepo.Courses.Add(pendingCourse);
+        fakeRepo.Courses.Add(onlyMeCourse);
+
+        GetCourseQueryHandler adminHandler = new(fakeRepo, fakeProfile, identityContract: adminIdentity);
+        Result<CourseDto> adminResult = await adminHandler.Handle(new GetCourseQuery(pendingCourse.Id, OtherUserId), CancellationToken.None);
+        Assert.True(adminResult.IsSuccess);
+        Assert.Equal(pendingCourse.Id, adminResult.Value.Id);
+        Assert.True(adminResult.Value.Viewer.CanReadContent);
+        Assert.False(adminResult.Value.Viewer.CanLearn);
+
+        Result<CourseDto> adminOnlyMeResult = await adminHandler.Handle(new GetCourseQuery(onlyMeCourse.Id, OtherUserId), CancellationToken.None);
+        Assert.True(adminOnlyMeResult.IsFailure);
+        Assert.Equal("COURSE_NOT_FOUND", adminOnlyMeResult.Error.Code);
+
+        GetCourseQueryHandler learnerHandler = new(fakeRepo, fakeProfile, identityContract: learnerIdentity);
+        Result<CourseDto> learnerResult = await learnerHandler.Handle(new GetCourseQuery(pendingCourse.Id, OtherUserId), CancellationToken.None);
+        Assert.True(learnerResult.IsFailure);
+        Assert.Equal("COURSE_NOT_FOUND", learnerResult.Error.Code);
+
+        CourseContractService adminContractService = new(fakeRepo, fakeOutbox, fakeClock, identityContract: adminIdentity);
+        Result<CourseAccessDto> contractPending = adminContractService.GetCourseAccess(pendingCourse.Id, OtherUserId);
+        Assert.True(contractPending.IsSuccess);
+        Assert.True(contractPending.Value.CanViewInfo);
+        Assert.True(contractPending.Value.CanReadContent);
+        Assert.False(contractPending.Value.CanLearn);
+
+        Result<CourseAccessDto> contractOnlyMe = adminContractService.GetCourseAccess(onlyMeCourse.Id, OtherUserId);
+        Assert.True(contractOnlyMe.IsSuccess);
+        Assert.False(contractOnlyMe.Value.CanViewInfo);
+        Assert.False(contractOnlyMe.Value.CanReadContent);
+    }
+
     #endregion
 
     #region Fakes
 
-    private sealed class FakeIdentityContract(bool isEmailVerified, string email = "test@brainmemo.vn") : IIdentityContract
+    private sealed class FakeIdentityContract(bool isEmailVerified, string email = "test@brainmemo.vn", bool isAdmin = false) : IIdentityContract
     {
         public Task<Result<AccountStatusDto>> GetAccountStatus(Guid userId, CancellationToken ct = default)
         {
@@ -433,7 +498,7 @@ public sealed class CourseApplicationTests
             return Task.FromResult(Result.Success(status));
         }
 
-        public Task<Result<bool>> IsAdmin(Guid userId, CancellationToken ct = default) => Task.FromResult(Result.Success(false));
+        public Task<Result<bool>> IsAdmin(Guid userId, CancellationToken ct = default) => Task.FromResult(Result.Success(isAdmin));
         public Task<Result<bool>> IsLastAdmin(Guid userId, CancellationToken ct = default) => Task.FromResult(Result.Success(false));
 
         public Task<Result<IReadOnlyList<UserSummaryDto>>> GetUserSummary(IReadOnlyList<Guid> userIds, CancellationToken ct = default)

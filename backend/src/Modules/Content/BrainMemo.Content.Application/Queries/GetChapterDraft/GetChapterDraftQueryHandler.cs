@@ -6,13 +6,15 @@ using BrainMemo.Content.Domain.Entities;
 using BrainMemo.Course.Contracts;
 using BrainMemo.Course.Contracts.Dtos;
 using BrainMemo.Course.Contracts.Enums;
+using BrainMemo.Identity.Contracts;
 using BrainMemo.SharedKernel.Results;
 
 namespace BrainMemo.Content.Application.Queries.GetChapterDraft;
 
 public sealed class GetChapterDraftQueryHandler(
     IContentRepository contentRepository,
-    ICourseContract courseContract) : IQueryHandler<GetChapterDraftQuery, ChapterDetailDto>
+    ICourseContract courseContract,
+    IIdentityContract? identityContract = null) : IQueryHandler<GetChapterDraftQuery, ChapterDetailDto>
 {
     public async Task<Result<ChapterDetailDto>> Handle(GetChapterDraftQuery request, CancellationToken cancellationToken)
     {
@@ -33,7 +35,21 @@ public sealed class GetChapterDraftQueryHandler(
 
         if (!accessResult.Value.IsOwner)
         {
-            return Result.Failure<ChapterDetailDto>(new Error("FORBIDDEN", "Only the course owner can access chapter drafts."));
+            bool isAdminReviewer = false;
+            if (accessResult.Value.CanReadContent
+                && request.RequesterUserId != Guid.Empty
+                && identityContract is not null)
+            {
+                Result<bool> adminResult = await identityContract
+                    .IsAdmin(request.RequesterUserId, cancellationToken)
+                    .ConfigureAwait(false);
+                isAdminReviewer = adminResult.IsSuccess && adminResult.Value;
+            }
+
+            if (!isAdminReviewer)
+            {
+                return Result.Failure<ChapterDetailDto>(new Error("FORBIDDEN", "Only the course owner can access chapter drafts."));
+            }
         }
 
         Chapter? chapter = await contentRepository.GetChapterByIdAsync(request.ChapterId, cancellationToken);

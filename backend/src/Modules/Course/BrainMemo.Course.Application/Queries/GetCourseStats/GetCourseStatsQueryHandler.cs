@@ -2,6 +2,8 @@ using BrainMemo.BuildingBlocks.Abstractions.Cqrs;
 using BrainMemo.Content.Contracts;
 using BrainMemo.Course.Application.Abstractions;
 using BrainMemo.Course.Contracts.Dtos;
+using BrainMemo.Course.Domain.Enums;
+using BrainMemo.Identity.Contracts;
 using BrainMemo.Learning.Contracts;
 using BrainMemo.SharedKernel.Results;
 using CourseEntity = BrainMemo.Course.Domain.Entities.Course;
@@ -11,7 +13,8 @@ namespace BrainMemo.Course.Application.Queries.GetCourseStats;
 public sealed class GetCourseStatsQueryHandler(
     ICourseRepository courseRepository,
     IContentContract contentContract,
-    ILearningContract learningContract) : IQueryHandler<GetCourseStatsQuery, CourseStatsDto>
+    ILearningContract learningContract,
+    IIdentityContract? identityContract = null) : IQueryHandler<GetCourseStatsQuery, CourseStatsDto>
 {
     public async Task<Result<CourseStatsDto>> Handle(GetCourseStatsQuery request, CancellationToken ct)
     {
@@ -23,7 +26,17 @@ public sealed class GetCourseStatsQueryHandler(
 
         if (course.OwnerUserId != request.CurrentUserId)
         {
-            return Result.Failure<CourseStatsDto>(Error.Forbidden("Chỉ chủ khóa mới có quyền xem thống kê."));
+            bool isAllowedAdmin = false;
+            if (course.AccessMode != CourseAccessMode.OnlyMe && identityContract is not null)
+            {
+                Result<bool> adminResult = await identityContract.IsAdmin(request.CurrentUserId, ct).ConfigureAwait(false);
+                isAllowedAdmin = adminResult.IsSuccess && adminResult.Value;
+            }
+
+            if (!isAllowedAdmin)
+            {
+                return Result.Failure<CourseStatsDto>(Error.Forbidden("Chỉ chủ khóa mới có quyền xem thống kê."));
+            }
         }
 
         int activeLearners = await courseRepository.GetLearnerCountAsync(request.CourseId, ct).ConfigureAwait(false);

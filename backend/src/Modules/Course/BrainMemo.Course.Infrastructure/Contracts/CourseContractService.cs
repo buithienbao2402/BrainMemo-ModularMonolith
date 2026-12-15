@@ -8,6 +8,7 @@ using BrainMemo.Course.Contracts.Enums;
 using BrainMemo.Course.Contracts.Events;
 using BrainMemo.Course.Domain.Entities;
 using BrainMemo.Course.Domain.Enums;
+using BrainMemo.Identity.Contracts;
 using BrainMemo.SharedKernel.Pagination;
 using BrainMemo.SharedKernel.Results;
 using BrainMemo.SharedKernel.Time;
@@ -19,7 +20,8 @@ public sealed class CourseContractService(
     ICourseRepository courseRepository,
     IOutboxWriter outboxWriter,
     IClock clock,
-    IFileStorage? fileStorage = null) : ICourseContract
+    IFileStorage? fileStorage = null,
+    IIdentityContract? identityContract = null) : ICourseContract
 {
     private static readonly TimeSpan CoverUrlTtl = TimeSpan.FromMinutes(15);
 
@@ -34,6 +36,21 @@ public sealed class CourseContractService(
         }
 
         CourseAccessDto access = CourseAccessEvaluator.EvaluateCourseAccess(course, viewerUserId, enrollment, purpose);
+
+        if (purpose == AccessPurpose.Normal
+            && (!access.CanViewInfo || !access.CanReadContent)
+            && course is not null
+            && course.AccessMode != CourseAccessMode.OnlyMe
+            && viewerUserId.HasValue
+            && identityContract is not null)
+        {
+            Result<bool> adminResult = identityContract.IsAdmin(viewerUserId.Value).GetAwaiter().GetResult();
+            if (adminResult.IsSuccess && adminResult.Value)
+            {
+                access = CourseAccessEvaluator.EvaluateCourseAccess(course, viewerUserId, enrollment, AccessPurpose.ModerationReview);
+            }
+        }
+
         return Result.Success(access);
     }
 
