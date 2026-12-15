@@ -176,7 +176,7 @@ public static class CourseAccessEvaluator
 
         if (chapterAccess.AccessMode == BrainMemo.Course.Domain.Enums.ChapterAccessMode.Protected)
         {
-            if (courseAccess.IsOwner)
+            if (courseAccess.IsOwner || string.Equals(courseAccess.ReasonCode, "MODERATION_REVIEW", StringComparison.OrdinalIgnoreCase))
             {
                 return new ChapterAccessResult(true, courseAccess.CanLearn, "OK");
             }

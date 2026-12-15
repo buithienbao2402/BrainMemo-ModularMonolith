@@ -221,7 +221,7 @@ export function AdminCourseReviewsPage() {
                     </p>
                   )}
                   <Link
-                    to={`/courses/${item.courseId}/manage`}
+                    to={`/courses/${item.courseId}/manage/content`}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 font-medium text-orange-400 hover:text-orange-300 hover:underline"

@@ -53,6 +53,13 @@ public sealed class CommentCreatedEventHandler(
                 return;
             }
 
+            string? courseName = null;
+            var summaryRes = courseContract.GetCourseSummaries([@event.CourseId], null);
+            if (summaryRes.IsSuccess)
+            {
+                courseName = summaryRes.Value.FirstOrDefault(c => c.Id == @event.CourseId)?.Name;
+            }
+
             string preview = @event.Content.Length > 120
                 ? @event.Content[..120] + "..."
                 : @event.Content;
@@ -61,6 +68,7 @@ public sealed class CommentCreatedEventHandler(
             {
                 subtype = @event.ParentCommentId.HasValue ? "COMMENT_REPLY" : "COMMENT_ROOT",
                 courseId = @event.CourseId,
+                courseName,
                 chapterId = @event.ChapterId,
                 commentId = @event.CommentId,
                 authorUserId = @event.AuthorUserId,

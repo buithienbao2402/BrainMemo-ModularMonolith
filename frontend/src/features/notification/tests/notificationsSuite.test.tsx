@@ -149,5 +149,37 @@ describe('SCR-NTF-01: Notification Suite', () => {
     });
     expect(courseRestored.title).toContain('được khôi phục hiển thị');
     expect(courseRestored.body).toContain('Đã cập nhật nội dung');
+
+    const newChapter = formatNotificationContent({
+      id: 'n4',
+      type: 'NEW_CHAPTER',
+      payload: {
+        courseId: 'c1',
+        courseName: 'Lập trình C# nâng cao',
+        chapterTitle: 'Bài 2: LINQ & Async',
+        versionNo: 2,
+      },
+      title: null,
+      body: null,
+      readAt: null,
+      createdAt: '2026-12-15T00:00:00Z',
+    });
+    expect(newChapter.title).toContain('Lập trình C# nâng cao');
+    expect(newChapter.body).toContain('Bài 2: LINQ & Async');
+
+    const enrollmentUpdated = formatNotificationContent({
+      id: 'n5',
+      type: 'ENROLLMENT',
+      payload: {
+        courseId: 'c1',
+        courseName: 'Lập trình C# nâng cao',
+        action: 'APPROVED',
+      },
+      title: null,
+      body: null,
+      readAt: null,
+      createdAt: '2026-12-15T00:00:00Z',
+    });
+    expect(enrollmentUpdated.title).toContain('Lập trình C# nâng cao');
   });
 });

@@ -751,6 +751,17 @@ export function CourseDetailPage() {
                     <Heart className={`h-4 w-4 mr-1.5 ${viewer.hasNominated ? 'fill-current' : ''}`} />
                     <span>Đề cử ({nominationCount})</span>
                   </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    onClick={() => setIsReportModalOpen(true)}
+                    className="rounded-full border-border/70 text-muted-foreground hover:text-destructive"
+                    title="Báo cáo khóa học vi phạm"
+                    aria-label="Báo cáo khóa học vi phạm"
+                  >
+                    <Flag className="h-4 w-4" />
+                  </Button>
                 </div>
               ) : isInvited ? (
                 <div className="flex flex-wrap items-center gap-3">
