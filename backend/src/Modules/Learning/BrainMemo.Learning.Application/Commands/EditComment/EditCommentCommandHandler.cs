@@ -1,6 +1,8 @@
 using BrainMemo.BuildingBlocks.Abstractions.Cqrs;
+using BrainMemo.BuildingBlocks.Abstractions.Events;
 using BrainMemo.Learning.Application.Abstractions;
 using BrainMemo.Learning.Application.DTOs;
+using BrainMemo.Learning.Contracts.Events;
 using BrainMemo.Learning.Domain.Entities;
 using BrainMemo.Profile.Contracts;
 using BrainMemo.Profile.Contracts.Dtos;
@@ -12,7 +14,8 @@ namespace BrainMemo.Learning.Application.Commands.EditComment;
 public sealed class EditCommentCommandHandler(
     ILearningRepository learningRepository,
     IProfileContract profileContract,
-    IClock clock) : ICommandHandler<EditCommentCommand, CommentDto>
+    IClock clock,
+    IEventBus? eventBus = null) : ICommandHandler<EditCommentCommand, CommentDto>
 {
     public async Task<Result<CommentDto>> Handle(EditCommentCommand request, CancellationToken ct)
     {
@@ -30,6 +33,18 @@ public sealed class EditCommentCommandHandler(
         }
 
         await learningRepository.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        if (eventBus is not null)
+        {
+            await eventBus.Publish(new CommentEdited(
+                EventId: Guid.NewGuid(),
+                OccurredAt: now,
+                CommentId: comment.Id,
+                CourseId: comment.CourseId,
+                ChapterId: comment.ChapterId,
+                AuthorUserId: comment.UserId,
+                Content: comment.Content)).ConfigureAwait(false);
+        }
 
         UserRefDto authorDto = await ResolveUserRefAsync(comment.UserId, ct).ConfigureAwait(false);
 

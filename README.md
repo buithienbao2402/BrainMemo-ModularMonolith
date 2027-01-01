@@ -12,7 +12,7 @@
 - **Trình học tập & Thi trực tuyến (Learning & Quiz Player):** Đọc chương liền mạch, kiểm tra đáp án câu hỏi thực hành tức thì, theo dõi lịch sử & điểm hiện tại của bài kiểm tra; phòng thi tập trung toàn màn hình với đồng hồ đếm ngược có thể ẩn/hiện ở góc màn hình, điều hướng câu hỏi, lưu nháp cục bộ (`localStorage`) khi mất mạng và 3 hộp thoại nghiệp vụ (Xác nhận nộp bài, Hết giờ tự động nộp, Cảnh báo mất kết nối).
 - **Đánh giá năng lực theo chuẩn đầu ra (CLO/PLO — AUN-QA):** Ánh xạ trọng số bài tập và bài kiểm tra vào chuẩn đầu ra của khóa học và chương trình đào tạo.
 - **Tạo nội dung bằng AI:** Giao diện 2 cột cho phép chọn nhiều chương làm ngữ cảnh đầu vào kết hợp prompt tùy chỉnh để sinh tự động câu hỏi (đủ dạng) hoặc Flashcard, xem trước kết quả và chèn thẳng vào chương hoặc Ngân hàng câu hỏi.
-- **Kiểm duyệt & Cộng đồng:** Quản lý khóa học công khai/riêng tư/passcode, bình luận, đánh giá, đề cử khóa học và hệ thống xử lý báo cáo vi phạm.
+- **Kiểm duyệt & Cộng đồng:** Quản lý khóa học công khai/riêng tư/passcode, bình luận, đánh giá, đề cử khóa học, hệ thống xử lý báo cáo vi phạm và **tự động quét bình luận vi phạm tiếng Việt bằng mô hình PhoBERT** để gắn cờ gửi về hàng đợi quản trị viên.
 
 ## Kiến trúc & Công nghệ sử dụng
 
@@ -24,6 +24,7 @@
 | Frontend | React 18, TypeScript, Vite, Tailwind CSS, TanStack Query, shadcn/ui |
 | Database | MySQL 8 |
 | Storage | MinIO / Cloudflare R2 (S3-compatible) |
+| Kiểm duyệt bình luận AI | Python (FastAPI), PhoBERT v2 (ONNX INT8 chạy CPU) |
 | Testing | xUnit (.NET), Vitest + React Testing Library + MSW (Frontend), Playwright |
 | Infra / Deploy | Docker Compose, Nginx, Cloudflare DNS & SSL |
 
@@ -70,6 +71,7 @@ docker compose -f infra/docker-compose.dev.yml up -d
 
 - Nạp schema khởi tạo từ `db/schema.sql` (nếu tạo mới DB từ đầu) và dữ liệu mẫu trong `db/seed/`.
 - Nếu nâng cấp DB đã có sẵn, chạy các script SQL idempotent trong `db/migrations/`.
+- Hộp thư giả lập ở môi trường local (xem email xác thực, đặt lại mật khẩu): `http://localhost:8025` (Mailpit).
 
 ### 3. Chạy Backend (.NET WebApi)
 
@@ -95,6 +97,18 @@ pnpm --filter frontend dev
 VITE_API_BASE_URL=/api/v1
 VITE_USE_MOCK=true
 ```
+
+### 5. (Tùy chọn) Chạy dịch vụ AI kiểm duyệt bình luận (PhoBERT)
+
+Dịch vụ PhoBERT chạy độc lập bằng Docker (chạy trên CPU, không cần GPU) ở cổng `8001`:
+
+```bash
+cd <thư-mục-phobert-comment-moderation>/docker
+docker compose up -d moderation-api
+```
+
+- Backend đọc địa chỉ dịch vụ từ mục `ModerationAi` trong `appsettings.Development.json` (mặc định `http://localhost:8001`). Khi học viên tạo hoặc sửa bình luận, hệ thống sẽ quét ngầm và tự tạo báo cáo vi phạm gửi về trang Quản trị nếu phát hiện nội dung phản cảm/xúc phạm.
+- Nếu không bật dịch vụ này, backend vẫn hoạt động bình thường (bỏ qua bước quét AI, không làm lỗi việc đăng bình luận).
 
 ---
 
