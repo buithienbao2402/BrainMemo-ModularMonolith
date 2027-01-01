@@ -62,6 +62,15 @@ public sealed record CommentCreated(
     Guid? ParentCommentId,
     string Content) : IntegrationEvent(EventId, OccurredAt);
 
+public sealed record CommentEdited(
+    Guid EventId,
+    DateTimeOffset OccurredAt,
+    Guid CommentId,
+    Guid CourseId,
+    Guid? ChapterId,
+    Guid AuthorUserId,
+    string Content) : IntegrationEvent(EventId, OccurredAt);
+
 public sealed record CommentDeleted(
     Guid EventId,
     DateTimeOffset OccurredAt,

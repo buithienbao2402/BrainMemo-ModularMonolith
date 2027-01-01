@@ -2,8 +2,10 @@ using BrainMemo.BuildingBlocks.Abstractions.Events;
 using BrainMemo.BuildingBlocks.Abstractions.Modules;
 using BrainMemo.BuildingBlocks.Abstractions.Transactions;
 using BrainMemo.Identity.Contracts.Events;
+using BrainMemo.Learning.Contracts.Events;
 using BrainMemo.Moderation.Application.Abstractions;
 using BrainMemo.Moderation.Contracts;
+using BrainMemo.Moderation.Infrastructure.AiModeration;
 using BrainMemo.Moderation.Infrastructure.BackgroundJobs;
 using BrainMemo.Moderation.Infrastructure.Contracts;
 using BrainMemo.Moderation.Infrastructure.EventHandlers;
@@ -43,6 +45,14 @@ public sealed class ModerationModule : IModule
         services.AddScoped<IIntegrationEventHandler<AccountLocked>, AccountLockedEventHandler>();
         services.AddScoped<IIntegrationEventHandler<AccountUnlocked>, AccountUnlockedEventHandler>();
         services.AddScoped<IIntegrationEventHandler<AdminRoleChanged>, AdminRoleChangedEventHandler>();
+        services.AddScoped<IIntegrationEventHandler<CommentCreated>, CommentCreatedModerationEventHandler>();
+        services.AddScoped<IIntegrationEventHandler<CommentEdited>, CommentEditedModerationEventHandler>();
+
+        services.Configure<ModerationAiOptions>(configuration.GetSection(ModerationAiOptions.SectionName));
+        services.AddHttpClient<IPhoBertModerationClient, PhoBertModerationClient>();
+        services.AddSingleton<ICommentModerationQueue, CommentModerationQueue>();
+        services.AddHostedService<CommentModerationWorker>();
+
         services.AddHostedService<AuditLogSchemaSyncWorker>();
         services.AddHostedService<RestoreExpiredHiddenCoursesWorker>();
     }
