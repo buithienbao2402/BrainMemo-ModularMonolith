@@ -100,10 +100,12 @@ VITE_USE_MOCK=true
 
 ### 5. (Tùy chọn) Chạy dịch vụ AI kiểm duyệt bình luận (PhoBERT)
 
-Dịch vụ PhoBERT chạy độc lập bằng Docker (chạy trên CPU, không cần GPU) ở cổng `8001`:
+Mã nguồn và file model (mục *Releases*): [phobert-comment-moderation](https://github.com/TranQuocAnh1801/phobert-comment-moderation)
+
+Dịch vụ chạy độc lập bằng Docker (trên CPU, không cần GPU) ở cổng `8001`:
 
 ```bash
-cd <thư-mục-phobert-comment-moderation>/docker
+cd phobert-comment-moderation/docker
 docker compose up -d moderation-api
 ```
 
@@ -131,4 +133,5 @@ docker compose up -d moderation-api
 - Quy ước làm việc: [AGENT.md](AGENT.md)
 - Quyết định kiến trúc: [docs/DECISIONS.md](docs/DECISIONS.md)
 - Đặc tả gốc: [docs/spec/](docs/spec/)
+- Dịch vụ AI kiểm duyệt bình luận (PhoBERT): [phobert-comment-moderation](https://github.com/TranQuocAnh1801/phobert-comment-moderation)
 - Website triển khai: [https://brainmemo.id.vn](https://brainmemo.id.vn)
